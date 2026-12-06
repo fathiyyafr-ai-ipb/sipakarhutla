@@ -138,7 +138,11 @@ def buka(path_sqlite: Path) -> Db:
     if url:
         if psycopg is None:
             raise RuntimeError("DATABASE_URL diisi tetapi paket psycopg belum terpasang.")
-        conn = psycopg.connect(url, row_factory=_baris_pg, connect_timeout=15)
+        # prepare_threshold=None: jangan pakai prepared statement di server. Pooler mode
+        # transaction (mis. Supabase port 6543, PgBouncer) bisa mengoper perintah berikutnya ke
+        # koneksi server lain, sehingga prepared statement "tidak ditemukan". Aman juga untuk
+        # session pooler dan koneksi langsung; selisih kinerjanya kecil untuk aplikasi ini.
+        conn = psycopg.connect(url, row_factory=_baris_pg, connect_timeout=15, prepare_threshold=None)
         return Db(conn, "postgres")
     path_sqlite.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path_sqlite, timeout=30)

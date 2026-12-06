@@ -49,7 +49,11 @@ Backend memilih basis data otomatis:
 - **PostgreSQL** bila variabel lingkungan `DATABASE_URL` (atau `POSTGRES_URL`) diisi. Wajib untuk
   deployment Vercel supaya data tidak hilang; bisa memakai Neon atau Supabase (paket gratis).
   Isi `DATABASE_URL` di *Project Settings → Environment Variables* Vercel, misalnya
-  `postgresql://user:sandi@host/dbname?sslmode=require`.
+  `postgresql://user:sandi@host/dbname?sslmode=require`. Untuk Supabase, pakai URL *pooler*
+  (tombol **Connect**): *Session pooler* (port 5432) maupun *Transaction pooler* (port 6543)
+  sama-sama didukung. Koneksi langsung Supabase memakai IPv6 dan umumnya tidak terjangkau dari
+  Vercel. Fungsi Vercel dijalankan di Singapura (`"regions": ["sin1"]` di `vercel.json`) agar
+  dekat dengan basis data; samakan bila region Supabase berbeda.
 - **SQLite** (`backend/data/sipakarhutla.db`) bila `DATABASE_URL` kosong — untuk pengembangan lokal.
   File ini tidak ikut Git (`.gitignore`).
 
