@@ -10,7 +10,6 @@ import os
 import random
 import re
 import secrets
-import tempfile
 import time
 import uuid
 from io import BytesIO
@@ -21,10 +20,12 @@ import utm
 
 try:
     from . import db as dbmod
+    from . import penyimpanan
     from . import scenes
     from .model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA, klasifikasi_patch
 except ImportError:
     import db as dbmod
+    import penyimpanan
     import scenes
     from model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA, klasifikasi_patch
 
@@ -40,14 +41,8 @@ MAKS_PERCOBAAN_KODE = 3
 # Awalan kode untuk titik yang tidak terkait kejadian mana pun.
 AWALAN_TANPA_KEJADIAN = "T"
 
-# Salinan lokal citra unggahan (sumbernya tetap di tabel scene_files).
-CACHE_CITRA = Path(
-    os.environ.get("SIPAKARHUTLA_CACHE", str(Path(tempfile.gettempdir()) / "sipakarhutla_citra"))
-)
-
-# Batas unggahan. Vercel membatasi badan permintaan ±4,5 MB, jadi GeoTIFF dikirim per potongan.
-MAKS_POTONGAN_BYTE = 4 * 1024 * 1024
-MAKS_CITRA_BYTE = 80 * 1024 * 1024
+# Foto dikirim lewat API (sudah diperkecil di browser); GeoTIFF diunggah langsung ke
+# penyimpanan berkas (lihat penyimpanan.py), batasnya penyimpanan.aktif().batas_byte.
 MAKS_FOTO_BYTE = 4 * 1024 * 1024
 FOTO_SISI_MAKS = 1600
 
@@ -109,30 +104,22 @@ CREATE TABLE IF NOT EXISTS classifications (
   model TEXT NOT NULL,
   dibuat TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS incident_photos (
+CREATE TABLE IF NOT EXISTS foto_kejadian (
   insiden_id INTEGER PRIMARY KEY REFERENCES incidents(id),
-  mime TEXT NOT NULL,
-  data BLOB NOT NULL,
+  lokasi TEXT NOT NULL,
   lebar INTEGER NOT NULL,
   tinggi INTEGER NOT NULL,
   diunggah TEXT NOT NULL,
   oleh TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS scene_files (
+CREATE TABLE IF NOT EXISTS citra_unggahan (
   kode TEXT PRIMARY KEY,
   nama TEXT NOT NULL,
   tahun INTEGER NOT NULL,
-  data BLOB NOT NULL,
+  lokasi TEXT UNIQUE NOT NULL,
   ukuran INTEGER NOT NULL,
   diunggah TEXT NOT NULL,
   oleh TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS upload_chunks (
-  upload_id TEXT NOT NULL,
-  idx INTEGER NOT NULL,
-  data BLOB NOT NULL,
-  dibuat TEXT NOT NULL,
-  PRIMARY KEY (upload_id, idx)
 );
 CREATE TABLE IF NOT EXISTS verifications (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -192,6 +179,7 @@ def init_db():
         # PostgreSQL: cegah dua instance serverless menyemai bersamaan.
         db.kunci(dbmod.KUNCI_INIT)
         db.skema(SKEMA)
+        dipindah = _migrasi_berkas(db)
         if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             db.executemany(
                 "INSERT INTO users (username, nama, role, password_hash) VALUES (?,?,?,?)",
@@ -201,6 +189,48 @@ def init_db():
                 ],
             )
             _seed(db)
+    if dipindah and jenis_db() == "sqlite":
+        dbmod.vacuum_sqlite(DB_PATH)  # kembalikan ruang bekas isi berkas ke sistem
+
+
+def _migrasi_berkas(db):
+    """Versi lama menyimpan isi GeoTIFF/foto di basis data (scene_files, incident_photos,
+    upload_chunks). Pindahkan ke penyimpanan berkas, simpan kuncinya saja, lalu hapus
+    tabel lama. Aman dijalankan berulang. Hasil: True bila ada yang dipindah."""
+    p = penyimpanan.aktif()
+    dipindah = False
+    if db.ada_tabel("scene_files"):
+        for r in db.execute("SELECT kode, nama, tahun, data, diunggah, oleh FROM scene_files").fetchall():
+            if db.execute("SELECT 1 FROM citra_unggahan WHERE kode = ?", (r["kode"],)).fetchone():
+                continue
+            data = bytes(r["data"])
+            kunci = penyimpanan.kunci_baru("citra", "tif")
+            p.simpan(kunci, data, "image/tiff")
+            db.execute(
+                "INSERT INTO citra_unggahan (kode, nama, tahun, lokasi, ukuran, diunggah, oleh)"
+                " VALUES (?,?,?,?,?,?,?)",
+                (r["kode"], r["nama"], r["tahun"], kunci, len(data), r["diunggah"], r["oleh"]),
+            )
+        db.execute("DROP TABLE scene_files")
+        dipindah = True
+    if db.ada_tabel("incident_photos"):
+        for r in db.execute(
+            "SELECT insiden_id, data, lebar, tinggi, diunggah, oleh FROM incident_photos"
+        ).fetchall():
+            if db.execute("SELECT 1 FROM foto_kejadian WHERE insiden_id = ?", (r["insiden_id"],)).fetchone():
+                continue
+            kunci = penyimpanan.kunci_baru("foto", "jpg")
+            p.simpan(kunci, bytes(r["data"]), "image/jpeg")
+            db.execute(
+                "INSERT INTO foto_kejadian (insiden_id, lokasi, lebar, tinggi, diunggah, oleh) VALUES (?,?,?,?,?,?)",
+                (r["insiden_id"], kunci, r["lebar"], r["tinggi"], r["diunggah"], r["oleh"]),
+            )
+        db.execute("DROP TABLE incident_photos")
+        dipindah = True
+    if db.ada_tabel("upload_chunks"):
+        db.execute("DROP TABLE upload_chunks")
+        dipindah = True
+    return dipindah
 
 
 def _kandidat(scene, rng, per_kelas=4, maks_percobaan=4000):
@@ -491,33 +521,18 @@ def simpan_titik(
         return point_id, kode, klasifikasi_id, status
 
 
-# ---------- citra unggahan (GeoTIFF) ----------
+# ---------- citra unggahan (GeoTIFF di penyimpanan berkas) ----------
 
-def _path_cache(kode):
-    return CACHE_CITRA / f"{kode}.tif"
-
-
-def _tulis_cache(kode, data: bytes):
-    CACHE_CITRA.mkdir(parents=True, exist_ok=True)
-    tujuan = _path_cache(kode)
-    sementara = tujuan.with_suffix(f".{uuid.uuid4().hex}.tmp")
-    sementara.write_bytes(data)
-    os.replace(sementara, tujuan)
-    return tujuan
+POLA_KUNCI_CITRA = re.compile(r"citra/[a-f0-9]{32}\.tif")
 
 
 def _pemuat_scene(kode):
-    """Muat scene unggahan dari basis data (disalin sekali ke folder cache)."""
-    path = _path_cache(kode)
+    """Muat scene unggahan: kuncinya dari basis data, berkasnya dari penyimpanan."""
     with koneksi() as db:
-        if path.exists():
-            row = db.execute("SELECT nama, tahun FROM scene_files WHERE kode = ?", (kode,)).fetchone()
-        else:
-            row = db.execute("SELECT nama, tahun, data FROM scene_files WHERE kode = ?", (kode,)).fetchone()
-            if row:
-                _tulis_cache(kode, bytes(row["data"]))
+        row = db.execute("SELECT nama, tahun, lokasi FROM citra_unggahan WHERE kode = ?", (kode,)).fetchone()
     if not row:
         return None
+    path = penyimpanan.aktif().path_lokal(row["lokasi"])
     return scenes.baca_scene(kode, path, row["tahun"], nama=row["nama"])
 
 
@@ -535,19 +550,26 @@ def scene_kandidat(db):
     return hasil
 
 
-def siapkan_citra(data: bytes, *, tahun, nama):
-    """Validasi GeoTIFF unggahan. Hasil: Scene dengan kode baru (file sudah di cache,
-    belum disimpan ke basis data — panggil simpan_citra setelah semua pemeriksaan lolos)."""
+def siapkan_citra(lokasi: str, *, tahun, nama):
+    """Validasi GeoTIFF yang sudah diunggah ke penyimpanan (kunci `lokasi`).
+    Hasil: Scene dengan kode baru. Belum dicatat di basis data: panggil simpan_citra
+    setelah semua pemeriksaan lolos. Galat: scenes.CitraTidakValid."""
+    if not POLA_KUNCI_CITRA.fullmatch(lokasi or ""):
+        raise scenes.CitraTidakValid("Kunci unggahan tidak valid.")
+    p = penyimpanan.aktif()
+    try:
+        path = p.path_lokal(lokasi)
+    except penyimpanan.BerkasTidakAda as exc:
+        raise scenes.CitraTidakValid("File citra belum terunggah; ulangi unggah.") from exc
+    if path.stat().st_size > p.batas_byte:
+        raise scenes.CitraTidakValid(f"File citra lebih dari {p.batas_byte // (1024 * 1024)} MB.")
     kode = "U" + uuid.uuid4().hex[:10].upper()
-    path = _tulis_cache(kode, data)
     try:
         scene = scenes.baca_scene(kode, path, tahun, nama=nama)
         scenes.validasi(scene)
     except scenes.CitraTidakValid:
-        path.unlink(missing_ok=True)
         raise
     except Exception as exc:
-        path.unlink(missing_ok=True)
         raise scenes.CitraTidakValid(
             "File bukan GeoTIFF yang bisa dibaca. Pakai file .tif hasil ekspor skrip Earth Engine."
         ) from exc
@@ -555,54 +577,41 @@ def siapkan_citra(data: bytes, *, tahun, nama):
     return scene
 
 
-def simpan_citra(db, scene, data: bytes, oleh: str):
+def simpan_citra(db, scene, lokasi: str, oleh: str):
     db.execute(
-        "INSERT INTO scene_files (kode, nama, tahun, data, ukuran, diunggah, oleh) VALUES (?,?,?,?,?,?,?)",
-        (scene.kode, scene.nama, scene.tahun, data, len(data), sekarang(), oleh),
+        "INSERT INTO citra_unggahan (kode, nama, tahun, lokasi, ukuran, diunggah, oleh) VALUES (?,?,?,?,?,?,?)",
+        (scene.kode, scene.nama, scene.tahun, lokasi, Path(scene.path).stat().st_size, sekarang(), oleh),
     )
 
 
-def buang_citra_lokal(scene):
-    if scene.kode not in scenes.SCENES:
-        Path(scene.path).unlink(missing_ok=True)
+def lupakan_scene(scene):
+    if scene is not None and scene.kode not in scenes.SCENES:
         scenes.lupakan(scene.kode)
 
 
+def buang_berkas(kunci_list):
+    """Hapus berkas dari penyimpanan (setelah basis data di-commit). Galat diabaikan:
+    berkas yatim tidak merusak data, hanya memakan ruang."""
+    for kunci in kunci_list:
+        if not kunci:
+            continue
+        try:
+            penyimpanan.aktif().hapus(kunci)
+        except penyimpanan.GagalPenyimpanan:
+            pass
+
+
 def hapus_citra_bila_yatim(db, kode):
-    """Hapus citra unggahan yang tidak lagi dipakai kejadian mana pun."""
+    """Hapus catatan citra unggahan yang tidak lagi dipakai kejadian mana pun.
+    Hasil: daftar kunci berkas untuk dibuang setelah commit (buang_berkas)."""
     if kode in scenes.SCENES:
-        return
+        return []
     if db.execute("SELECT 1 FROM incidents WHERE scene = ?", (kode,)).fetchone():
-        return
-    db.execute("DELETE FROM scene_files WHERE kode = ?", (kode,))
-    _path_cache(kode).unlink(missing_ok=True)
+        return []
+    row = db.execute("SELECT lokasi FROM citra_unggahan WHERE kode = ?", (kode,)).fetchone()
+    db.execute("DELETE FROM citra_unggahan WHERE kode = ?", (kode,))
     scenes.lupakan(kode)
-
-
-# ---------- unggahan bertahap ----------
-
-def simpan_potongan(db, upload_id, idx, data: bytes):
-    batas = time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(time.time() - 24 * 3600))
-    db.execute("DELETE FROM upload_chunks WHERE dibuat < ?", (batas,))
-    db.execute("DELETE FROM upload_chunks WHERE upload_id = ? AND idx = ?", (upload_id, idx))
-    db.execute(
-        "INSERT INTO upload_chunks (upload_id, idx, data, dibuat) VALUES (?,?,?,?)",
-        (upload_id, idx, data, sekarang()),
-    )
-
-
-def rakit_unggahan(db, upload_id, jumlah):
-    """Gabungkan potongan 0..jumlah-1. ValueError bila ada yang hilang."""
-    rows = db.execute(
-        "SELECT idx, data FROM upload_chunks WHERE upload_id = ? ORDER BY idx", (upload_id,)
-    ).fetchall()
-    if [r["idx"] for r in rows] != list(range(jumlah)):
-        raise ValueError("Unggahan belum lengkap; ulangi unggah file.")
-    return b"".join(bytes(r["data"]) for r in rows)
-
-
-def hapus_unggahan(db, upload_id):
-    db.execute("DELETE FROM upload_chunks WHERE upload_id = ?", (upload_id,))
+    return [row["lokasi"]] if row else []
 
 
 # ---------- foto kejadian ----------
@@ -634,6 +643,26 @@ def olah_foto(data: bytes):
         raise
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as exc:
         raise FotoTidakValid("File bukan foto yang bisa dibaca.") from exc
+
+
+def simpan_foto(db, insiden_id, jpeg: bytes, lebar, tinggi, oleh):
+    """Simpan foto ke penyimpanan dan catat kuncinya. Hasil: (diunggah, kunci lama untuk dibuang)."""
+    kunci = penyimpanan.kunci_baru("foto", "jpg")
+    penyimpanan.aktif().simpan(kunci, jpeg, "image/jpeg")
+    lama = hapus_foto(db, insiden_id)
+    diunggah = sekarang()
+    db.execute(
+        "INSERT INTO foto_kejadian (insiden_id, lokasi, lebar, tinggi, diunggah, oleh) VALUES (?,?,?,?,?,?)",
+        (insiden_id, kunci, lebar, tinggi, diunggah, oleh),
+    )
+    return diunggah, lama
+
+
+def hapus_foto(db, insiden_id):
+    """Hapus catatan foto. Hasil: daftar kunci berkas untuk dibuang setelah commit."""
+    row = db.execute("SELECT lokasi FROM foto_kejadian WHERE insiden_id = ?", (insiden_id,)).fetchone()
+    db.execute("DELETE FROM foto_kejadian WHERE insiden_id = ?", (insiden_id,))
+    return [row["lokasi"]] if row else []
 
 
 # ---------- klasifikasi ulang ----------

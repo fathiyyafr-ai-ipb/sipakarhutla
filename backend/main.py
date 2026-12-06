@@ -9,14 +9,15 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, Response as RawResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response as RawResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 try:
-    from . import scenes, store
+    from . import penyimpanan, scenes, store
     from .model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA, klasifikasi_patch, model
 except ImportError:
+    import penyimpanan
     import scenes
     import store
     from model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA, klasifikasi_patch, model
@@ -178,7 +179,7 @@ def _insiden_rows(db, where="", params=()):
         " CAST(COALESCE(SUM(CASE WHEN ke.kelas = 'Tinggi' THEN 1 ELSE 0 END), 0) AS INTEGER) AS tinggi,"
         " CAST(COALESCE(SUM(CASE WHEN ke.kelas = 'Sedang' THEN 1 ELSE 0 END), 0) AS INTEGER) AS sedang,"
         " CAST(COALESCE(SUM(CASE WHEN ke.kelas = 'Rendah' THEN 1 ELSE 0 END), 0) AS INTEGER) AS rendah,"
-        " (SELECT f.diunggah FROM incident_photos f WHERE f.insiden_id = i.id) AS foto_diunggah"
+        " (SELECT f.diunggah FROM foto_kejadian f WHERE f.insiden_id = i.id) AS foto_diunggah"
         " FROM incidents i"
         " LEFT JOIN points p ON p.insiden_id = i.id"
         f" LEFT JOIN (SELECT c.point_id, {KELAS_EFEKTIF} AS kelas FROM classifications c) ke"
@@ -272,7 +273,7 @@ def detail_insiden(insiden_id: int, request: Request):
     wajib_user(request)
     with store.koneksi() as db:
         insiden = db.execute(
-            "SELECT i.*, (SELECT f.diunggah FROM incident_photos f WHERE f.insiden_id = i.id)"
+            "SELECT i.*, (SELECT f.diunggah FROM foto_kejadian f WHERE f.insiden_id = i.id)"
             " AS foto_diunggah FROM incidents i WHERE i.id = ?",
             (insiden_id,),
         ).fetchone()
@@ -553,14 +554,9 @@ class InsidenUbah(BaseModel):
         return v.strip()
 
 
-UPLOAD_ID = r"[a-f0-9]{32}"
-MAKS_POTONGAN = 40  # 40 × 4 MB > batas 80 MB
-
-
 class Unggahan(BaseModel):
-    """GeoTIFF yang sudah dikirim per potongan lewat PUT /api/unggah/{upload_id}/{idx}."""
-    upload_id: str = Field(pattern=UPLOAD_ID)
-    jumlah: int = Field(ge=1, le=MAKS_POTONGAN)
+    """GeoTIFF yang sudah diunggah langsung ke penyimpanan lewat POST /api/unggah/citra."""
+    kunci: str = Field(pattern=r"citra/[a-f0-9]{32}\.tif")
 
 
 class InsidenBaru(InsidenUbah):
@@ -598,18 +594,54 @@ def _kode_insiden_berikutnya(db):
 
 
 def _citra_dari_unggahan(db, citra: Unggahan, *, tahun, nama):
-    """Rakit potongan unggahan dan validasi GeoTIFF. Hasil: (scene, bytes)."""
+    """Validasi GeoTIFF unggahan. Hasil: scene (belum dicatat di basis data)."""
+    if db.execute("SELECT 1 FROM citra_unggahan WHERE lokasi = ?", (citra.kunci,)).fetchone():
+        raise HTTPException(409, "File citra ini sudah dipakai kejadian lain; unggah ulang.")
     try:
-        data = store.rakit_unggahan(db, citra.upload_id, citra.jumlah)
-    except ValueError as exc:
-        raise HTTPException(400, str(exc)) from exc
-    if len(data) > store.MAKS_CITRA_BYTE:
-        raise HTTPException(413, "File citra lebih dari 80 MB.")
-    try:
-        scene = store.siapkan_citra(data, tahun=tahun, nama=nama)
+        return store.siapkan_citra(citra.kunci, tahun=tahun, nama=nama)
     except scenes.CitraTidakValid as exc:
         raise HTTPException(400, f"Citra tidak bisa dipakai model: {exc}") from exc
-    return scene, data
+    except penyimpanan.GagalPenyimpanan as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+class MintaUnggah(BaseModel):
+    ukuran: int = Field(gt=0)
+
+
+@app.post("/api/unggah/citra")
+def minta_unggah_citra(body: MintaUnggah, request: Request):
+    """Siapkan unggahan GeoTIFF langsung ke penyimpanan (Supabase Storage atau folder lokal).
+    Browser lalu mengirim file ke `url`, dan memakai `kunci` saat menambah/mengganti citra."""
+    wajib_user(request)
+    p = penyimpanan.aktif()
+    if body.ukuran > p.batas_byte:
+        raise HTTPException(413, f"File citra lebih dari {p.batas_byte // (1024 * 1024)} MB.")
+    kunci = penyimpanan.kunci_baru("citra", "tif")
+    try:
+        tujuan = p.url_unggah(kunci, "image/tiff")
+    except penyimpanan.GagalPenyimpanan as exc:
+        raise HTTPException(502, str(exc)) from exc
+    return {"kunci": kunci, "batas_byte": p.batas_byte, "penyimpanan": p.jenis, **tujuan}
+
+
+@app.put("/api/berkas/{token}")
+async def terima_berkas_lokal(token: str, request: Request):
+    """Tujuan unggah untuk penyimpanan lokal (pengganti URL bertanda tangan Supabase)."""
+    wajib_user(request)
+    p = penyimpanan.aktif()
+    if not isinstance(p, penyimpanan.PenyimpananLokal):
+        raise HTTPException(404, "Endpoint tidak ditemukan.")
+    kunci = p.kunci_dari_token(token)
+    if not kunci:
+        raise HTTPException(403, "Tautan unggah tidak valid atau kedaluwarsa.")
+    data = await request.body()
+    if not data:
+        raise HTTPException(400, "File kosong.")
+    if len(data) > p.batas_byte:
+        raise HTTPException(413, f"File lebih dari {p.batas_byte // (1024 * 1024)} MB.")
+    p.simpan(kunci, data, request.headers.get("content-type", "application/octet-stream"))
+    return {"ok": True, "kunci": kunci}
 
 
 @app.post("/api/insiden")
@@ -635,11 +667,8 @@ def tambah_insiden(body: InsidenBaru, request: Request):
             if db.execute("SELECT 1 FROM incidents WHERE kode = ?", (kode,)).fetchone():
                 raise HTTPException(409, f"Kode kejadian {kode} sudah dipakai.")
             if body.citra is not None:
-                scene_baru, data = _citra_dari_unggahan(
-                    db, body.citra, tahun=body.tahun, nama=f"Citra unggahan {kode}"
-                )
-                store.simpan_citra(db, scene_baru, data, user["nama"])
-                store.hapus_unggahan(db, body.citra.upload_id)
+                scene_baru = _citra_dari_unggahan(db, body.citra, tahun=body.tahun, nama=f"Citra unggahan {kode}")
+                store.simpan_citra(db, scene_baru, body.citra.kunci, user["nama"])
                 scene = scene_baru
             try:
                 insiden_id = store.simpan_insiden(
@@ -650,8 +679,10 @@ def tambah_insiden(body: InsidenBaru, request: Request):
                 raise HTTPException(409, f"Kode kejadian {kode} sudah dipakai.") from exc
             return _insiden_satu(db, insiden_id)
     except BaseException:
-        if scene_baru is not None:
-            store.buang_citra_lokal(scene_baru)
+        # Unggahan yang tidak jadi dipakai dibuang dari penyimpanan.
+        store.lupakan_scene(scene_baru)
+        if body.citra is not None:
+            store.buang_berkas([body.citra.kunci])
         raise
 
 
@@ -666,7 +697,7 @@ def ganti_citra(insiden_id: int, body: Unggahan, request: Request):
             insiden = db.execute("SELECT * FROM incidents WHERE id = ?", (insiden_id,)).fetchone()
             if not insiden:
                 raise HTTPException(404, "Kejadian tidak ditemukan.")
-            scene_baru, data = _citra_dari_unggahan(
+            scene_baru = _citra_dari_unggahan(
                 db, body, tahun=insiden["tahun"], nama=f"Citra unggahan {insiden['kode']}"
             )
             titik = db.execute(
@@ -678,18 +709,18 @@ def ganti_citra(insiden_id: int, body: Unggahan, request: Request):
                 jumlah, verifikasi_dihapus = store.klasifikasi_ulang(db, titik, scene_baru)
             except ValueError as exc:
                 raise HTTPException(409, str(exc)) from exc
-            store.simpan_citra(db, scene_baru, data, user["nama"])
-            store.hapus_unggahan(db, body.upload_id)
+            store.simpan_citra(db, scene_baru, body.kunci, user["nama"])
             pusat = store.pusat_scene(scene_baru)
             db.execute(
                 "UPDATE incidents SET scene = ?, lat = ?, lon = ?, cakupan_ha = ? WHERE id = ?",
                 (scene_baru.kode, pusat[0], pusat[1], scene_baru.cakupan_ha, insiden_id),
             )
-            store.hapus_citra_bila_yatim(db, insiden["scene"])
+            buang = store.hapus_citra_bila_yatim(db, insiden["scene"])
     except BaseException:
-        if scene_baru is not None:
-            store.buang_citra_lokal(scene_baru)
+        store.lupakan_scene(scene_baru)
+        store.buang_berkas([body.kunci])
         raise
+    store.buang_berkas(buang)
     _thumb_cache.pop(insiden["scene"], None)
     return {
         "ok": True,
@@ -697,22 +728,6 @@ def ganti_citra(insiden_id: int, body: Unggahan, request: Request):
         "titik_diklasifikasi_ulang": jumlah,
         "verifikasi_dihapus": verifikasi_dihapus,
     }
-
-
-@app.put("/api/unggah/{upload_id}/{idx}")
-async def unggah_potongan(upload_id: str, idx: int, request: Request):
-    """Satu potongan file (badan mentah, maks 4 MB). Dirakit oleh endpoint pemakai."""
-    wajib_user(request)
-    if not re.fullmatch(UPLOAD_ID, upload_id) or not 0 <= idx < MAKS_POTONGAN:
-        raise HTTPException(400, "Potongan unggahan tidak valid.")
-    data = await request.body()
-    if not data:
-        raise HTTPException(400, "Potongan unggahan kosong.")
-    if len(data) > store.MAKS_POTONGAN_BYTE:
-        raise HTTPException(413, "Potongan unggahan lebih dari 4 MB.")
-    with store.koneksi() as db:
-        store.simpan_potongan(db, upload_id, idx, data)
-    return {"ok": True, "idx": idx, "ukuran": len(data)}
 
 
 # -- foto kejadian (tampilan saja; tidak dipakai model) --
@@ -732,13 +747,11 @@ async def unggah_foto(insiden_id: int, request: Request):
     with store.koneksi() as db:
         if not db.execute("SELECT 1 FROM incidents WHERE id = ?", (insiden_id,)).fetchone():
             raise HTTPException(404, "Kejadian tidak ditemukan.")
-        db.execute("DELETE FROM incident_photos WHERE insiden_id = ?", (insiden_id,))
-        diunggah = store.sekarang()
-        db.execute(
-            "INSERT INTO incident_photos (insiden_id, mime, data, lebar, tinggi, diunggah, oleh)"
-            " VALUES (?,?,?,?,?,?,?)",
-            (insiden_id, "image/jpeg", jpeg, lebar, tinggi, diunggah, user["nama"]),
-        )
+        try:
+            diunggah, buang = store.simpan_foto(db, insiden_id, jpeg, lebar, tinggi, user["nama"])
+        except penyimpanan.GagalPenyimpanan as exc:
+            raise HTTPException(502, str(exc)) from exc
+    store.buang_berkas(buang)
     return {"ok": True, "foto_diunggah": diunggah, "lebar": lebar, "tinggi": tinggi}
 
 
@@ -746,22 +759,32 @@ async def unggah_foto(insiden_id: int, request: Request):
 def foto_insiden(insiden_id: int, request: Request):
     wajib_user(request)
     with store.koneksi() as db:
-        row = db.execute(
-            "SELECT mime, data FROM incident_photos WHERE insiden_id = ?", (insiden_id,)
-        ).fetchone()
+        row = db.execute("SELECT lokasi FROM foto_kejadian WHERE insiden_id = ?", (insiden_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Kejadian ini belum punya foto.")
-    return RawResponse(
-        bytes(row["data"]), media_type=row["mime"], headers={"Cache-Control": "private, max-age=86400"}
-    )
+    p = penyimpanan.aktif()
+    try:
+        url = p.url_unduh(row["lokasi"])
+        if url:  # Supabase: browser mengambil langsung dari Storage (tautan berlaku 1 jam)
+            return RedirectResponse(url, status_code=302, headers={"Cache-Control": "private, max-age=300"})
+        return FileResponse(
+            p.path_lokal(row["lokasi"]), media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
+    except penyimpanan.BerkasTidakAda as exc:
+        raise HTTPException(404, "File foto tidak ditemukan di penyimpanan.") from exc
+    except penyimpanan.GagalPenyimpanan as exc:
+        raise HTTPException(502, str(exc)) from exc
 
 
 @app.delete("/api/insiden/{insiden_id}/foto")
 def hapus_foto(insiden_id: int, request: Request):
     wajib_user(request)
     with store.koneksi() as db:
-        if not db.execute("DELETE FROM incident_photos WHERE insiden_id = ?", (insiden_id,)).rowcount:
+        buang = store.hapus_foto(db, insiden_id)
+        if not buang:
             raise HTTPException(404, "Kejadian ini belum punya foto.")
+    store.buang_berkas(buang)
     return {"ok": True}
 
 
@@ -787,10 +810,11 @@ def hapus_insiden(insiden_id: int, request: Request):
             raise HTTPException(404, "Kejadian tidak ditemukan.")
         ids = [r["id"] for r in db.execute("SELECT id FROM points WHERE insiden_id = ?", (insiden_id,))]
         terhapus = store.hapus_titik(db, ids)
-        db.execute("DELETE FROM incident_photos WHERE insiden_id = ?", (insiden_id,))
+        buang = store.hapus_foto(db, insiden_id)
         db.execute("DELETE FROM incidents WHERE id = ?", (insiden_id,))
         # Citra unggahan milik kejadian ini ikut dihapus; citra bawaan tetap.
-        store.hapus_citra_bila_yatim(db, insiden["scene"])
+        buang += store.hapus_citra_bila_yatim(db, insiden["scene"])
+    store.buang_berkas(buang)
     return {"ok": True, "titik_terhapus": terhapus}
 
 

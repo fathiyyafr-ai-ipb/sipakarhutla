@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backend import store  # noqa: E402
+from backend import penyimpanan, scenes, store  # noqa: E402
 
 try:
     import pgserver
@@ -23,6 +23,20 @@ except ImportError:  # pragma: no cover
     pgserver = None
 
 ENV_PG = ("DATABASE_URL", "POSTGRES_URL")
+
+
+@pytest.fixture(autouse=True)
+def penyimpanan_sementara(tmp_path, monkeypatch):
+    """Setiap tes memakai folder penyimpanan berkas sendiri (tidak menyentuh data asli,
+    tidak meninggalkan file), dan tidak pernah menghubungi Supabase sungguhan."""
+    for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
+        monkeypatch.delenv(k, raising=False)
+    p = penyimpanan.PenyimpananLokal(tmp_path / "berkas")
+    penyimpanan.atur_ulang(p)
+    yield p
+    penyimpanan.atur_ulang(None)
+    for kode in list(scenes._tambahan):
+        scenes.lupakan(kode)
 
 
 def _tanpa_env_pg():

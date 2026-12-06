@@ -1,37 +1,56 @@
-import { api } from './api'
+import { api, ApiError } from './api'
 
-/** Vercel membatasi badan permintaan ±4,5 MB, jadi file besar dikirim per potongan 3 MB. */
-const POTONGAN = 3 * 1024 * 1024
-export const MAKS_CITRA_MB = 80
+/** Batas satu file citra (paket gratis Supabase Storage). Server memeriksa ulang. */
+export const MAKS_CITRA_MB = 50
 export const FOTO_SISI_MAKS = 2048
 
 export interface Unggahan {
-  upload_id: string
-  jumlah: number
+  /** Kunci berkas di penyimpanan, mis. `citra/3f2a….tif`. */
+  kunci: string
 }
 
-function idUnggahan() {
-  const acak = crypto.getRandomValues(new Uint8Array(16))
-  return Array.from(acak, (b) => b.toString(16).padStart(2, '0')).join('')
+interface TujuanUnggah {
+  kunci: string
+  url: string
+  metode: 'PUT'
+  headers: Record<string, string>
+  penyimpanan: 'lokal' | 'supabase'
 }
 
-/** Kirim file per potongan; dirakit server saat dipakai (tambah kejadian / ganti citra). */
-export async function unggahBertahap(file: Blob, onProgress?: (persen: number) => void): Promise<Unggahan> {
+/** Unggah GeoTIFF langsung ke penyimpanan (Supabase Storage lewat URL bertanda tangan,
+ *  atau folder lokal lewat API). File tidak lewat Vercel, jadi tidak kena batas 4,5 MB. */
+export async function unggahCitra(file: File, onProgress?: (persen: number) => void): Promise<Unggahan> {
   if (file.size > MAKS_CITRA_MB * 1024 * 1024) {
     throw new Error(`File citra lebih dari ${MAKS_CITRA_MB} MB.`)
   }
-  const upload_id = idUnggahan()
-  const jumlah = Math.max(1, Math.ceil(file.size / POTONGAN))
-  for (let i = 0; i < jumlah; i++) {
-    const isi = file.slice(i * POTONGAN, (i + 1) * POTONGAN)
-    await api(`/api/unggah/${upload_id}/${i}`, {
-      method: 'PUT',
-      body: isi,
-      headers: { 'Content-Type': 'application/octet-stream' },
-    })
-    onProgress?.(Math.round(((i + 1) / jumlah) * 100))
-  }
-  return { upload_id, jumlah }
+  const tujuan = await api<TujuanUnggah>('/api/unggah/citra', {
+    method: 'POST',
+    body: JSON.stringify({ ukuran: file.size }),
+  })
+  await new Promise<void>((selesai, gagal) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open(tujuan.metode, tujuan.url)
+    // Cookie sesi hanya untuk API sendiri (penyimpanan lokal), tidak ke Supabase.
+    xhr.withCredentials = tujuan.url.startsWith('/')
+    for (const [k, v] of Object.entries(tujuan.headers)) xhr.setRequestHeader(k, v)
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress?.(Math.round((e.loaded / e.total) * 100))
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) return selesai()
+      let pesan = `Unggah citra gagal (HTTP ${xhr.status}).`
+      try {
+        const b = JSON.parse(xhr.responseText)
+        pesan = b.detail ?? b.message ?? b.error ?? pesan
+      } catch {
+        /* bukan JSON */
+      }
+      gagal(new ApiError(xhr.status, String(pesan)))
+    }
+    xhr.onerror = () => gagal(new Error('Koneksi terputus saat mengunggah citra.'))
+    xhr.send(file)
+  })
+  return { kunci: tujuan.kunci }
 }
 
 /** Perkecil foto di browser (maks FOTO_SISI_MAKS px, JPEG) supaya cepat diunggah

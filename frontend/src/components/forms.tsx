@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ImagePlus, Loader2, Trash2, Upload } from 'lucide-react'
 import { api, ApiError } from '../api'
-import { MAKS_CITRA_MB, kecilkanFoto, unggahBertahap, unggahFoto, urlFoto } from '../unggah'
+import { MAKS_CITRA_MB, kecilkanFoto, unggahCitra, unggahFoto, urlFoto } from '../unggah'
 import type {
   DetailTitik,
   Insiden,
@@ -94,7 +94,7 @@ export function InsidenForm({
 
   const kirimCitra = async (file: File) => {
     setLangkah('Mengunggah citra… 0%')
-    const hasil = await unggahBertahap(file, (p) => setLangkah(`Mengunggah citra… ${p}%`))
+    const hasil = await unggahCitra(file, (p) => setLangkah(`Mengunggah citra… ${p}%`))
     setLangkah('Memeriksa citra dan menjalankan model…')
     return hasil
   }

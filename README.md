@@ -66,13 +66,37 @@ Saat menambah atau mengubah kejadian ada dua jenis gambar:
 
 - **Foto area pasca karhutla** (JPG/PNG/WebP) — hanya untuk tampilan di kartu dan detail
   kejadian; **tidak** mengubah hasil model. Diperkecil di browser, lalu disimpan sebagai JPEG
-  ≤ 1600 px tanpa metadata (EXIF/GPS) di tabel `incident_photos`.
+  ≤ 1600 px tanpa metadata (EXIF/GPS).
 - **Citra GeoTIFF untuk model** — file `.tif` hasil skrip Earth Engine Sipakarhutla (6 pita:
-  R, G, B 0-255, kelas 1-3, dNBR×1000, MODIS; UTM; resolusi 10 m). Dipakai untuk kejadian baru
-  di luar enam area bawaan, atau untuk mengganti citra kejadian (mis. yang lebih bebas awan).
-  Saat diganti, semua titik kejadian itu diklasifikasi ulang dan keputusan ahlinya dihapus;
-  bila ada titik di luar citra baru, penggantian dibatalkan. File dikirim per potongan 3 MB
-  (batas badan permintaan Vercel ±4,5 MB), maksimal 80 MB, dan disimpan di tabel `scene_files`.
+  R, G, B 0-255, kelas 1-3, dNBR×1000, MODIS; UTM; resolusi 10 m), maksimal 50 MB. Dipakai
+  untuk kejadian baru di luar enam area bawaan, atau untuk mengganti citra kejadian (mis. yang
+  lebih bebas awan). Saat diganti, semua titik kejadian itu diklasifikasi ulang dan keputusan
+  ahlinya dihapus; bila ada titik di luar citra baru, penggantian dibatalkan.
+
+### Penyimpanan berkas
+
+Isi gambar **tidak** disimpan di basis data; basis data hanya menyimpan kuncinya
+(tabel `citra_unggahan` dan `foto_kejadian`). Berkasnya disimpan di:
+
+- **Supabase Storage** bila `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` diisi — **wajib di
+  Vercel**, karena disk Vercel tidak permanen. Bucket privat `sipakarhutla` dibuat otomatis
+  (nama lain lewat `SUPABASE_BUCKET`). Browser mengunggah GeoTIFF langsung ke Supabase lewat URL
+  bertanda tangan, jadi tidak kena batas badan permintaan Vercel (±4,5 MB). Foto ditampilkan
+  lewat tautan bertanda tangan yang berlaku 1 jam.
+- **Folder lokal** `backend/data/berkas/` (atau `SIPAKARHUTLA_BERKAS`) bila variabel Supabase
+  kosong — untuk laptop. Folder ini tidak ikut Git.
+
+Isi di Vercel (*Project Settings → Environment Variables*), dari dashboard Supabase
+(*Project Settings → API*):
+
+| Variabel | Isi |
+|---|---|
+| `SUPABASE_URL` | URL proyek, mis. `https://abcd1234.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | kunci *service_role* — rahasia, hanya untuk server; jangan dipakai di frontend |
+| `SUPABASE_BUCKET` | opsional, default `sipakarhutla` |
+
+Data dari versi lama (isi berkas di tabel `scene_files`/`incident_photos`) dipindahkan
+otomatis ke penyimpanan berkas saat backend pertama kali berjalan.
 
 ### Menjalankan tes
 

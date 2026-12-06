@@ -195,3 +195,5 @@ build/
 *.db
 *.db-shm
 *.db-wal
+# Berkas unggahan (penyimpanan lokal: citra GeoTIFF & foto kejadian)
+backend/data/berkas/

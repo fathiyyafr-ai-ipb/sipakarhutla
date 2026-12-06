@@ -97,6 +97,14 @@ class Db:
         else:
             self.conn.executescript(skema_sqlite)
 
+    def ada_tabel(self, nama: str) -> bool:
+        if self.pg:
+            return self.execute("SELECT to_regclass(CAST(? AS text))", (nama,)).fetchone()[0] is not None
+        return (
+            self.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (nama,)).fetchone()
+            is not None
+        )
+
     @property
     def in_transaction(self) -> bool:
         if self.pg:
@@ -137,6 +145,15 @@ def buka(path_sqlite: Path) -> Db:
     conn.row_factory = _baris_sqlite
     conn.execute("PRAGMA journal_mode=WAL")
     return Db(conn, "sqlite")
+
+
+def vacuum_sqlite(path_sqlite: Path):
+    """Padatkan file SQLite (mis. setelah isi berkas dipindah keluar). Di luar transaksi."""
+    conn = sqlite3.connect(path_sqlite, timeout=30)
+    try:
+        conn.execute("VACUUM")
+    finally:
+        conn.close()
 
 
 @contextmanager
