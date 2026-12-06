@@ -47,6 +47,10 @@ export interface Insiden {
   sedang: number
   rendah: number
   status: StatusInsiden
+  /** Waktu foto pasca karhutla diunggah (null bila belum ada); juga dipakai sebagai versi cache. */
+  foto_diunggah: string | null
+  /** true bila model memakai citra GeoTIFF unggahan, bukan citra bawaan. */
+  citra_unggahan: boolean
 }
 
 export interface Distribusi {
@@ -202,6 +206,18 @@ export interface VerifikasiData {
 
 export interface SceneArea extends SceneInfo {
   contoh: { lat: number; lon: number; kode: string } | null
+  /** Kejadian yang memakai area citra ini, atau null bila belum ada. */
+  insiden: { id: number; kode: string } | null
+  /** true untuk citra GeoTIFF unggahan. */
+  unggahan: boolean
+}
+
+export interface Pengguna {
+  id: number
+  username: string
+  nama: string
+  role: Role
+  jumlah_verifikasi: number
 }
 
 export interface TitikDuplikatDetail {

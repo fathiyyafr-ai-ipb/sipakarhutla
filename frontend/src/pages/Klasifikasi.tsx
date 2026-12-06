@@ -1,15 +1,21 @@
+import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import {
   ArrowLeft,
+  Pencil,
   ShieldCheck,
+  Trash2,
 } from 'lucide-react'
+import { api } from '../api'
 import { useApi } from '../hooks'
 import { useAuth } from '../auth'
-import type { DetailTitik } from '../types'
+import type { DetailTitik, VerifikasiRecord } from '../types'
 import { KELAS, WARNA_KELAS } from '../types'
+import { TitikForm, VerifikasiForm } from '../components/forms'
 import {
   ErrorState,
   KelasBadge,
+  Konfirmasi,
   Loader,
   Notice,
   PageHeader,
@@ -25,6 +31,12 @@ export default function KlasifikasiPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const { data, loading, error, reload } = useApi<DetailTitik>(id ? `/api/titik/${id}` : null)
+  const [dialog, setDialog] = useState<
+    | { jenis: 'ubah' | 'hapus' }
+    | { jenis: 'ubah-v' | 'hapus-v'; v: VerifikasiRecord }
+    | null
+  >(null)
+  const [info, setInfo] = useState('')
 
   if (loading) return <Loader label="Memuat hasil klasifikasi…" />
   if (error || !data) return <ErrorState message={error ?? 'Titik tidak ditemukan.'} onRetry={reload} />
@@ -37,11 +49,72 @@ export default function KlasifikasiPage() {
         <ArrowLeft size={15} /> Titik observasi
       </Link>
 
-      {baru && (
+      {baru && !info && (
         <Notice tone="success">
           Titik {data.kode} berhasil ditambahkan. Hasil di bawah ini adalah estimasi model, belum
           merupakan verifikasi lapangan.
         </Notice>
+      )}
+      {info && <Notice tone="success">{info}</Notice>}
+
+      {dialog?.jenis === 'ubah' && (
+        <TitikForm
+          titik={data}
+          onClose={() => setDialog(null)}
+          onSaved={(hasil) => {
+            setDialog(null)
+            setInfo(
+              hasil.diklasifikasi_ulang
+                ? `Titik ${data.kode} dipindah dan diklasifikasi ulang` +
+                    (hasil.verifikasi_dihapus ? `; ${hasil.verifikasi_dihapus} keputusan ahli lama dihapus.` : '.')
+                : `Perubahan titik ${data.kode} disimpan.`,
+            )
+            reload()
+          }}
+        />
+      )}
+      {dialog?.jenis === 'hapus' && (
+        <Konfirmasi
+          judul={`Hapus titik ${data.kode}?`}
+          labelHapus="Hapus titik"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await api(`/api/titik/${data.id}`, { method: 'DELETE' })
+            navigate('/titik')
+          }}
+        >
+          Titik "{data.nama}", hasil klasifikasinya
+          {data.verifikasi.length > 0 && `, dan ${data.verifikasi.length} keputusan ahli`} akan dihapus.
+          Kode {data.kode} tidak akan dipakai ulang selama masih ada kode yang lebih besar. Tindakan ini
+          tidak bisa dibatalkan.
+        </Konfirmasi>
+      )}
+      {dialog?.jenis === 'ubah-v' && (
+        <VerifikasiForm
+          verifikasi={dialog.v}
+          onClose={() => setDialog(null)}
+          onSaved={() => {
+            setDialog(null)
+            setInfo('Keputusan verifikasi diperbarui.')
+            reload()
+          }}
+        />
+      )}
+      {dialog?.jenis === 'hapus-v' && (
+        <Konfirmasi
+          judul="Hapus keputusan verifikasi?"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await api(`/api/verifikasi/${dialog.v.id}`, { method: 'DELETE' })
+            setDialog(null)
+            setInfo('Keputusan verifikasi dihapus.')
+            reload()
+          }}
+        >
+          Keputusan "{dialog.v.kelas_final}" oleh {dialog.v.ahli} akan dihapus.
+          {data.verifikasi.length === 1 &&
+            ' Karena ini satu-satunya keputusan, status titik kembali mengikuti keyakinan model.'}
+        </Konfirmasi>
       )}
 
       <PageHeader
@@ -51,6 +124,12 @@ export default function KlasifikasiPage() {
         actions={
           <>
             <StatusKlasifikasiBadge status={data.status} />
+            <button className="btn btn-ghost" onClick={() => setDialog({ jenis: 'ubah' })}>
+              <Pencil size={16} /> Ubah
+            </button>
+            <button className="btn btn-ghost btn-hapus" onClick={() => setDialog({ jenis: 'hapus' })}>
+              <Trash2 size={16} /> Hapus
+            </button>
             {user?.role === 'ahli' && data.status !== 'terverifikasi' && (
               <Link to="/verifikasi" className="btn btn-primary">
                 <ShieldCheck size={17} /> Verifikasi
@@ -170,6 +249,12 @@ export default function KlasifikasiPage() {
               <dt>Diklasifikasi</dt>
               <dd>{formatTanggal(data.diklasifikasi)}</dd>
             </div>
+            {data.catatan && (
+              <div>
+                <dt>Catatan</dt>
+                <dd>{data.catatan}</dd>
+              </div>
+            )}
           </dl>
 
           {user?.role === 'ahli' ? (
@@ -198,6 +283,17 @@ export default function KlasifikasiPage() {
                   </div>
                   <p>{v.ahli} · {formatTanggal(v.dibuat)}</p>
                   {v.catatan && <blockquote>{v.catatan}</blockquote>}
+                  <div className="verify-aksi">
+                    <button className="btn btn-tiny" onClick={() => setDialog({ jenis: 'ubah-v', v })}>
+                      <Pencil size={13} /> Ubah
+                    </button>
+                    <button
+                      className="btn btn-tiny btn-hapus"
+                      onClick={() => setDialog({ jenis: 'hapus-v', v })}
+                    >
+                      <Trash2 size={13} /> Hapus
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

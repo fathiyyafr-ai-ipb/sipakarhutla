@@ -3,6 +3,7 @@ import { ArrowUpRight, MapPin } from 'lucide-react'
 import type { Insiden } from '../types'
 import { KELAS } from '../types'
 import { StatusInsidenBadge } from './ui'
+import { urlFoto } from '../unggah'
 
 export default function InsidenCard({ insiden }: { insiden: Insiden }) {
   const total = Math.max(1, insiden.rendah + insiden.sedang + insiden.tinggi)
@@ -12,8 +13,16 @@ export default function InsidenCard({ insiden }: { insiden: Insiden }) {
     <Link to={`/insiden/${insiden.id}`} className="insiden-card">
       <div className="insiden-thumb">
         <img
-          src={`/api/insiden/${insiden.id}/thumbnail`}
-          alt={`Citra Sentinel-2 area ${insiden.kode}`}
+          src={
+            insiden.foto_diunggah
+              ? urlFoto(insiden.id, insiden.foto_diunggah)
+              : `/api/insiden/${insiden.id}/thumbnail?v=${insiden.scene}`
+          }
+          alt={
+            insiden.foto_diunggah
+              ? `Foto area pasca karhutla ${insiden.kode}`
+              : `Citra Sentinel-2 area ${insiden.kode}`
+          }
           loading="lazy"
         />
         <StatusInsidenBadge status={insiden.status} />

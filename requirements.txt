@@ -5,3 +5,4 @@ tifffile>=2024.1
 imagecodecs>=2024.1
 utm>=0.9
 pillow>=10.0
+psycopg[binary]>=3.2

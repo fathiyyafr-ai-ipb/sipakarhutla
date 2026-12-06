@@ -17,13 +17,16 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend import db as dbmod  # noqa: E402
 from backend import store  # noqa: E402
 
 
 def titik_seed():
-    db = sqlite3.connect(":memory:")
-    db.row_factory = sqlite3.Row
-    db.executescript(store.SKEMA)
+    conn = sqlite3.connect(":memory:")
+    conn.row_factory = dbmod._baris_sqlite
+    db = dbmod.Db(conn, "sqlite")
+    db.skema(store.SKEMA)
+    conn.execute("BEGIN")
     store._seed(db)
     return db.execute("SELECT kode, nama, lat, lon FROM points ORDER BY kode").fetchall()
 

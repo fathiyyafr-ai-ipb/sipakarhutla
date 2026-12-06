@@ -76,27 +76,56 @@ class Scene:
         }
 
 
-def _baca_meta(kode, nama_file, tahun):
-    path = DARI_FILE / nama_file
+JUMLAH_PITA = 6
+
+
+class CitraTidakValid(ValueError):
+    """GeoTIFF unggahan tidak sesuai format ekspor skrip Earth Engine Sipakarhutla."""
+
+
+def _ukuran(page):
+    """(tinggi, lebar) untuk susunan pita di akhir (H, W, 6) maupun di depan (6, H, W)."""
+    bentuk = page.shape
+    if len(bentuk) != 3:
+        raise CitraTidakValid(f"Citra harus punya {JUMLAH_PITA} pita; bentuk file {bentuk}.")
+    if bentuk[-1] == JUMLAH_PITA:
+        return bentuk[0], bentuk[1]
+    if bentuk[0] == JUMLAH_PITA:
+        return bentuk[1], bentuk[2]
+    raise CitraTidakValid(f"Citra harus punya {JUMLAH_PITA} pita; bentuk file {bentuk}.")
+
+
+def baca_scene(kode, path, tahun, nama=None):
+    """Baca metadata georeferensi dari tag GeoTIFF (tanpa memuat piksel)."""
+    path = Path(path)
     with tifffile.TiffFile(path) as tf:
         page = tf.pages[0]
-        tinggi, lebar, _ = page.shape
-        scale = page.tags["ModelPixelScaleTag"].value
-        tie = page.tags["ModelTiepointTag"].value
-        geo = page.tags["GeoKeyDirectoryTag"].value
+        tinggi, lebar = _ukuran(page)
+        try:
+            scale = page.tags["ModelPixelScaleTag"].value
+            tie = page.tags["ModelTiepointTag"].value
+            geo = page.tags["GeoKeyDirectoryTag"].value
+        except KeyError as exc:
+            raise CitraTidakValid("File bukan GeoTIFF: tag georeferensi tidak ditemukan.") from exc
         x0, y0 = float(tie[3]), float(tie[4])
         pixel = float(scale[0])
         epsg = 0
         for i in range(4, len(geo), 4):
             if geo[i] == 3072:
                 epsg = int(geo[i + 3])
+        if not (32601 <= epsg <= 32660 or 32701 <= epsg <= 32760):
+            raise CitraTidakValid(
+                f"Proyeksi harus WGS 84 / UTM (EPSG 326xx/327xx); file memakai EPSG {epsg or 'tidak dikenal'}."
+            )
         zona = epsg % 100
         utara = 32600 <= epsg < 32700
-        lat_a, lon_a = utm.to_latlon(x0, y0, zona, northern=utara)
-        lat_b, lon_b = utm.to_latlon(x0 + lebar * pixel, y0 - tinggi * pixel, zona, northern=utara)
+        lat_a, lon_a = utm.to_latlon(x0, y0, zona, northern=utara, strict=False)
+        lat_b, lon_b = utm.to_latlon(
+            x0 + lebar * pixel, y0 - tinggi * pixel, zona, northern=utara, strict=False
+        )
         return Scene(
             kode=kode,
-            nama=f"Area {kode}",
+            nama=nama or f"Area {kode}",
             tahun=tahun,
             path=path,
             tinggi=tinggi,
@@ -113,7 +142,63 @@ def _baca_meta(kode, nama_file, tahun):
         )
 
 
-SCENES = {kode: _baca_meta(kode, nama, tahun) for kode, nama, tahun in SCENE_FILES}
+def validasi(scene: "Scene"):
+    """Periksa GeoTIFF unggahan agar cocok dengan data latih model. Galat: CitraTidakValid."""
+    if abs(scene.pixel - 10) > 0.5:
+        raise CitraTidakValid(f"Resolusi harus 10 m per piksel (sama dengan data latih); file {scene.pixel:g} m.")
+    if min(scene.tinggi, scene.lebar) < WINDOW_10 * 3:
+        raise CitraTidakValid(
+            f"Citra terlalu kecil ({scene.lebar}×{scene.tinggi} piksel); minimal {WINDOW_10 * 3} piksel per sisi."
+        )
+    if scene.tinggi * scene.lebar > 60_000_000:
+        raise CitraTidakValid("Citra terlalu besar (lebih dari 60 juta piksel). Perkecil area ekspor.")
+    data = muat(scene, simpan_cache=False)
+    if int(data.rgb_mentah_maks) > 255 or int(data.rgb_mentah_min) < 0:
+        raise CitraTidakValid(
+            "Pita 1-3 harus RGB 0-255 (B4/B3/B2 ÷ 3000 × 255, seperti skrip Earth Engine)."
+        )
+    kelas_ada = set(np.unique(data.kelas).tolist())
+    if not kelas_ada <= {0, 1, 2, 3}:
+        raise CitraTidakValid(f"Pita 4 (kelas) hanya boleh 0-3; ditemukan {sorted(kelas_ada)[:8]}.")
+    valid = float(((data.kelas > 0) & (data.rgb.sum(axis=-1) > 0)).mean())
+    if valid < 0.5:
+        raise CitraTidakValid(f"Hanya {valid:.0%} piksel valid (berawan/kosong); minimal 50%.")
+    return valid
+
+
+SCENES = {kode: baca_scene(kode, DARI_FILE / nama, tahun) for kode, nama, tahun in SCENE_FILES}
+
+# Citra unggahan (disimpan di basis data) dimuat lewat fungsi ini, dipasang oleh store.
+_pemuat = None
+_tambahan: dict[str, "Scene"] = {}
+
+
+def pasang_pemuat(fungsi):
+    global _pemuat
+    _pemuat = fungsi
+
+
+def ambil(kode: str) -> "Scene":
+    """Scene bawaan atau unggahan. KeyError bila tidak ada."""
+    if kode in SCENES:
+        return SCENES[kode]
+    if kode in _tambahan:
+        return _tambahan[kode]
+    scene = _pemuat(kode) if _pemuat else None
+    if scene is None:
+        raise KeyError(kode)
+    _tambahan[kode] = scene
+    return scene
+
+
+def daftarkan(scene: "Scene"):
+    _tambahan[scene.kode] = scene
+
+
+def lupakan(kode: str):
+    _tambahan.pop(kode, None)
+    with _cache_lock:
+        _cache.pop(kode, None)
 
 
 @dataclass
@@ -122,6 +207,8 @@ class SceneData:
     kelas: np.ndarray
     dnbr: np.ndarray
     modis: np.ndarray
+    rgb_mentah_min: int = 0
+    rgb_mentah_maks: int = 255
 
 
 _cache: OrderedDict[str, SceneData] = OrderedDict()
@@ -129,20 +216,27 @@ _cache_lock = Lock()
 MAKS_CACHE = 3
 
 
-def muat(scene: Scene) -> SceneData:
+def muat(scene: Scene, simpan_cache=True) -> SceneData:
     with _cache_lock:
         if scene.kode in _cache:
             _cache.move_to_end(scene.kode)
             return _cache[scene.kode]
     with tifffile.TiffFile(scene.path) as tf:
         arr = tf.pages[0].asarray()
+    if arr.shape[-1] != JUMLAH_PITA and arr.shape[0] == JUMLAH_PITA:
+        arr = np.moveaxis(arr, 0, -1)
+    rgb_mentah = arr[..., :3]
     data = SceneData(
-        rgb=arr[..., :3].astype(np.uint8),
-        kelas=arr[..., 3].astype(np.uint8),
+        rgb=np.clip(rgb_mentah, 0, 255).astype(np.uint8),
+        kelas=arr[..., 3].astype(np.int16),
         dnbr=(arr[..., 4].astype(np.float32) / 1000.0),
         modis=arr[..., 5] > 0,
+        rgb_mentah_min=int(rgb_mentah.min()),
+        rgb_mentah_maks=int(rgb_mentah.max()),
     )
-    del arr
+    del arr, rgb_mentah
+    if not simpan_cache:
+        return data
     with _cache_lock:
         _cache[scene.kode] = data
         while len(_cache) > MAKS_CACHE:
@@ -161,8 +255,8 @@ def baris_kolom(scene: Scene, lat: float, lon: float):
     return int(baris), int(kolom)
 
 
-def cari_scene(lat: float, lon: float):
-    for scene in SCENES.values():
+def cari_scene(lat: float, lon: float, kandidat=None):
+    for scene in (SCENES.values() if kandidat is None else kandidat):
         posisi = baris_kolom(scene, lat, lon)
         if posisi is not None:
             return scene, posisi

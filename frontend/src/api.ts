@@ -16,7 +16,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     credentials: 'include',
     ...options,
     headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(typeof options.body === 'string' ? { 'Content-Type': 'application/json' } : {}),
       ...options.headers,
     },
   })
@@ -30,6 +30,9 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
       const body = await res.json()
       detail = body.detail
       if (typeof body.detail === 'string') message = body.detail
+      // Galat validasi FastAPI (422): daftar {loc, msg}; tampilkan pesan pertama.
+      else if (Array.isArray(body.detail) && typeof body.detail[0]?.msg === 'string')
+        message = body.detail[0].msg.replace(/^Value error, /, '')
     } catch {
       /* respons bukan JSON */
     }

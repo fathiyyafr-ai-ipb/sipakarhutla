@@ -9,6 +9,7 @@ import Titik from './pages/Titik'
 import TitikBaru from './pages/TitikBaru'
 import Klasifikasi from './pages/Klasifikasi'
 import Verifikasi from './pages/Verifikasi'
+import Pengguna from './pages/Pengguna'
 import { Loader } from './components/ui'
 
 function ProtectedRoute() {
@@ -31,6 +32,7 @@ export default function App() {
           <Route path="titik/baru" element={<TitikBaru />} />
           <Route path="titik/:id" element={<Klasifikasi />} />
           <Route path="verifikasi" element={<Verifikasi />} />
+          <Route path="pengguna" element={<Pengguna />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Route>

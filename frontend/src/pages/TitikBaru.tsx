@@ -5,6 +5,10 @@ import { api, ApiError } from '../api'
 import { useApi } from '../hooks'
 import type { Insiden, SceneArea, TitikBaruHasil, TitikDuplikatDetail } from '../types'
 
+/** Citra unggahan memakai kode internal (U…); tampilkan kode kejadiannya. */
+const labelArea = (a: SceneArea) =>
+  a.unggahan ? `Citra unggahan ${a.insiden?.kode ?? ''}`.trim() : `Area ${a.kode}`
+
 const NAMA_MIN = 3
 const NAMA_MAKS = 120
 
@@ -203,7 +207,7 @@ export default function TitikBaru() {
                 const id = insidenDariScene(a.kode)
                 return id ? (
                   <option key={a.kode} value={id}>
-                    Area {a.kode} · {a.tahun}
+                    {labelArea(a)} · {a.tahun}
                   </option>
                 ) : null
               })}
@@ -281,7 +285,7 @@ export default function TitikBaru() {
                     <MapPin size={15} />
                   </span>
                   <div>
-                    <strong>Area {a.kode}</strong>
+                    <strong>{labelArea(a)}</strong>
                     <small>
                       {a.tahun} · {a.zona_utm}
                     </small>

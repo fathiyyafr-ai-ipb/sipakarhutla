@@ -9,6 +9,7 @@ import {
   PlusCircle,
   ShieldCheck,
   Trees,
+  Users,
   X,
 } from 'lucide-react'
 import { useAuth } from '../auth'
@@ -20,6 +21,7 @@ const MENU = [
   { to: '/titik', label: 'Titik Observasi', icon: MapPin },
   { to: '/titik/baru', label: 'Tambah Titik', icon: PlusCircle },
   { to: '/verifikasi', label: 'Verifikasi Ahli', icon: ShieldCheck },
+  { to: '/pengguna', label: 'Pengguna', icon: Users },
 ]
 
 function judulHalaman(path: string) {
@@ -29,6 +31,7 @@ function judulHalaman(path: string) {
   if (path.startsWith('/titik/')) return 'Hasil klasifikasi'
   if (path.startsWith('/titik')) return 'Titik observasi'
   if (path.startsWith('/verifikasi')) return 'Verifikasi ahli'
+  if (path.startsWith('/pengguna')) return 'Pengguna'
   return 'Ringkasan'
 }
 
