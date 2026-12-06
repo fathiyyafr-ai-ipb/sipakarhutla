@@ -8,6 +8,8 @@ interface AuthValue {
   loading: boolean
   login: (username: string, password: string) => Promise<void>
   logout: () => Promise<void>
+  /** Muat ulang data akun (mis. setelah nama/peran sendiri diubah). */
+  refresh: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthValue | null>(null)
@@ -45,8 +47,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
+  const refresh = async () => {
+    try {
+      setUser(await api<User>('/api/me'))
+    } catch {
+      setUser(null)
+    }
+  }
+
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, refresh }}>
       {children}
     </AuthContext.Provider>
   )

@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Inbox } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { AlertTriangle, CheckCircle2, Inbox, Loader2, X } from 'lucide-react'
 import type { Kelas, StatusInsiden, StatusKlasifikasi } from '../types'
 import { WARNA_KELAS } from '../types'
 
@@ -155,6 +156,104 @@ export function formatTanggal(iso: string | null | undefined) {
   if (Number.isNaN(tanggal.getTime())) return iso
   return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }).format(
     tanggal,
+  )
+}
+
+/** Jendela dialog dengan form. `onSubmit` boleh async; galatnya ditampilkan di dalam dialog. */
+export function Modal({
+  judul,
+  deskripsi,
+  children,
+  labelSimpan = 'Simpan',
+  bahaya = false,
+  nonaktif = false,
+  onSubmit,
+  onClose,
+}: {
+  judul: string
+  deskripsi?: ReactNode
+  children?: ReactNode
+  labelSimpan?: string
+  bahaya?: boolean
+  nonaktif?: boolean
+  onSubmit: () => Promise<void> | void
+  onClose: () => void
+}) {
+  const [busy, setBusy] = useState(false)
+  const [galat, setGalat] = useState('')
+
+  useEffect(() => {
+    const tutup = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose()
+    }
+    window.addEventListener('keydown', tutup)
+    return () => window.removeEventListener('keydown', tutup)
+  }, [busy, onClose])
+
+  const kirim = async (e: FormEvent) => {
+    e.preventDefault()
+    setGalat('')
+    setBusy(true)
+    try {
+      await onSubmit()
+    } catch (err) {
+      setGalat(err instanceof Error ? err.message : 'Gagal menyimpan.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onMouseDown={() => !busy && onClose()}>
+      <form
+        className="modal card"
+        role="dialog"
+        aria-modal="true"
+        aria-label={judul}
+        onSubmit={kirim}
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="modal-head">
+          <div>
+            <h2>{judul}</h2>
+            {deskripsi && <p>{deskripsi}</p>}
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} disabled={busy} aria-label="Tutup">
+            <X size={17} />
+          </button>
+        </div>
+        {children && <div className="modal-body">{children}</div>}
+        {galat && <div className="form-error">{galat}</div>}
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>
+            Batal
+          </button>
+          <button className={`btn ${bahaya ? 'btn-danger' : 'btn-primary'}`} disabled={busy || nonaktif}>
+            {busy && <Loader2 size={16} className="spin" />}
+            {labelSimpan}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
+/** Konfirmasi hapus. */
+export function Konfirmasi({
+  judul,
+  children,
+  labelHapus = 'Hapus',
+  onConfirm,
+  onClose,
+}: {
+  judul: string
+  children: ReactNode
+  labelHapus?: string
+  onConfirm: () => Promise<void> | void
+  onClose: () => void
+}) {
+  return (
+    <Modal judul={judul} deskripsi={children} labelSimpan={labelHapus} bahaya onSubmit={onConfirm} onClose={onClose} />
   )
 }
 

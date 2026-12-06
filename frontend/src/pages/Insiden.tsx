@@ -1,9 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { PlusCircle, Search } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { FolderPlus, PlusCircle, Search } from 'lucide-react'
 import { useApi } from '../hooks'
-import type { Insiden, StatusInsiden } from '../types'
+import type { Insiden, SceneArea, StatusInsiden } from '../types'
 import InsidenCard from '../components/InsidenCard'
+import { InsidenForm } from '../components/forms'
 import { EmptyState, ErrorState, Loader, PageHeader } from '../components/ui'
 
 const FILTER: Array<{ label: string; value: StatusInsiden | '' }> = [
@@ -17,6 +18,9 @@ export default function InsidenPage() {
   const { data, loading, error, reload } = useApi<Insiden[]>('/api/insiden')
   const [q, setQ] = useState('')
   const [status, setStatus] = useState<StatusInsiden | ''>('')
+  const [tambah, setTambah] = useState(false)
+  const navigate = useNavigate()
+  const { data: area } = useApi<SceneArea[]>(tambah ? '/api/scene-areas' : null)
 
   const daftar = useMemo(() => {
     if (!data) return []
@@ -39,13 +43,30 @@ export default function InsidenPage() {
       <PageHeader
         eyebrow="Kejadian"
         title="Area pemantauan karhutla"
-        description="Enam kejadian dari citra Sentinel-2 Kalimantan. Status area mengikuti kelas keparahan tertinggi dari titik yang sudah diklasifikasi."
+        description="Kejadian dari citra Sentinel-2 Kalimantan. Status area mengikuti kelas keparahan tertinggi dari titik yang sudah diklasifikasi."
         actions={
-          <Link to="/titik/baru" className="btn btn-primary">
-            <PlusCircle size={17} /> Tambah titik
-          </Link>
+          <>
+            <button className="btn btn-ghost" onClick={() => setTambah(true)}>
+              <FolderPlus size={17} /> Tambah kejadian
+            </button>
+            <Link to="/titik/baru" className="btn btn-primary">
+              <PlusCircle size={17} /> Tambah titik
+            </Link>
+          </>
         }
       />
+
+      {tambah && area && (
+        <InsidenForm
+          area={area}
+          onClose={() => setTambah(false)}
+          onSaved={(baru, catatan) =>
+            navigate(`/insiden/${baru.id}`, {
+              state: { info: `Kejadian ${baru.kode} ditambahkan.${catatan ? ` ${catatan}` : ''}` },
+            })
+          }
+        />
+      )}
 
       <div className="toolbar">
         <div className="search">

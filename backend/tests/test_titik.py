@@ -1,7 +1,5 @@
 """Tes kode titik, nama wajib, pencegahan duplikat, dan kelas efektif (koreksi ahli)."""
 
-import sqlite3
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -79,12 +77,10 @@ def test_kode_otomatis_tanpa_insiden_id_mengikuti_area(client):
 
 
 def test_kode_tidak_bentrok_setelah_titik_dihapus(client, db_path):
-    db = sqlite3.connect(db_path)
-    pid = db.execute("SELECT id FROM points WHERE kode = 'K002-03'").fetchone()[0]
-    db.execute("DELETE FROM classifications WHERE point_id = ?", (pid,))
-    db.execute("DELETE FROM points WHERE id = ?", (pid,))
-    db.commit()
-    db.close()
+    with store.koneksi() as db:
+        pid = db.execute("SELECT id FROM points WHERE kode = 'K002-03'").fetchone()[0]
+        db.execute("DELETE FROM classifications WHERE point_id = ?", (pid,))
+        db.execute("DELETE FROM points WHERE id = ?", (pid,))
 
     # COUNT akan menghasilkan K002-06 (bentrok); angka terbesar + 1 menghasilkan K002-07.
     res, _ = _tambah_dekat(client, "K002-01", _insiden(client, "K002")["id"])
@@ -121,7 +117,7 @@ def test_simpan_titik_mengulang_bila_kode_bentrok(db_path, monkeypatch):
     # Bentrok terus -> menyerah setelah MAKS_PERCOBAAN_KODE kali.
     panggilan.clear()
     monkeypatch.setattr(store, "kode_berikutnya", lambda *a: panggilan.append(1) or "K002-01")
-    with store.koneksi() as db, pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(store.IntegrityError), store.koneksi() as db:
         store.simpan_titik(
             db, insiden_id=insiden["id"], kode_insiden="K002", nama="Desa Uji",
             lat=0.0, lon=0.0, scene="K002", catatan="", hasil=hasil, titik=titik,
@@ -282,11 +278,10 @@ def test_koreksi_ahli_ikut_terhitung(client, db_path):
     assert rendah["kode"] in {x["kode"] for x in client.get("/api/titik?kelas=Tinggi").json()}
 
     # classifications.kelas tidak ditimpa.
-    db = sqlite3.connect(db_path)
-    kelas_db = db.execute(
-        "SELECT kelas FROM classifications WHERE id = ?", (rendah["klasifikasi_id"],)
-    ).fetchone()[0]
-    db.close()
+    with store.koneksi() as db:
+        kelas_db = db.execute(
+            "SELECT kelas FROM classifications WHERE id = ?", (rendah["klasifikasi_id"],)
+        ).fetchone()[0]
     assert kelas_db == "Rendah"
 
 

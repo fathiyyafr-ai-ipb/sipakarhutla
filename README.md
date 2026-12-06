@@ -4,7 +4,7 @@ Sipakarhutla adalah dashboard web full-stack untuk memantau kejadian kebakaran h
 
 ## Struktur Repositori
 
-- `backend/` — Backend aktif (FastAPI, Python 3.12, inferensi CNN berbasis NumPy murni, GeoTIFF via `tifffile`, dan basis data SQLite).
+- `backend/` — Backend aktif (FastAPI, Python 3.12, inferensi CNN berbasis NumPy murni, GeoTIFF via `tifffile`, basis data PostgreSQL atau SQLite).
 - `frontend/` — Antarmuka web pengguna (React 19, TypeScript, Vite, React Router, Recharts, Lucide).
 - `api/` — Handler serverless (`api/index.py`) untuk deployment Vercel.
 - `tools/referensi_torch/` — Prototipe awal (PyTorch + rasterio) yang digunakan sebagai referensi pengujian (28 uji pytest).
@@ -41,6 +41,71 @@ npm run dev
 Buka browser di `http://localhost:5173`. Request `/api/*` secara otomatis diarahkan ke backend (port 8000) melalui konfigurasi proxy Vite.
 
 ---
+
+## Basis Data
+
+Backend memilih basis data otomatis:
+
+- **PostgreSQL** bila variabel lingkungan `DATABASE_URL` (atau `POSTGRES_URL`) diisi. Wajib untuk
+  deployment Vercel supaya data tidak hilang; bisa memakai Neon atau Supabase (paket gratis).
+  Isi `DATABASE_URL` di *Project Settings → Environment Variables* Vercel, misalnya
+  `postgresql://user:sandi@host/dbname?sslmode=require`.
+- **SQLite** (`backend/data/sipakarhutla.db`) bila `DATABASE_URL` kosong — untuk pengembangan lokal.
+  File ini tidak ikut Git (`.gitignore`).
+
+Tabel dibuat dan diisi data contoh (2 akun demo + 6 kejadian + 36 titik) otomatis saat backend
+pertama kali berjalan pada basis data yang kosong.
+
+Semua data bisa ditambah, diubah, dan dihapus dari aplikasi: kejadian, titik observasi,
+keputusan verifikasi, dan pengguna (menu **Pengguna**). Membuat keputusan verifikasi baru tetap
+khusus akun ahli.
+
+### Gambar kejadian
+
+Saat menambah atau mengubah kejadian ada dua jenis gambar:
+
+- **Foto area pasca karhutla** (JPG/PNG/WebP) — hanya untuk tampilan di kartu dan detail
+  kejadian; **tidak** mengubah hasil model. Diperkecil di browser, lalu disimpan sebagai JPEG
+  ≤ 1600 px tanpa metadata (EXIF/GPS).
+- **Citra GeoTIFF untuk model** — file `.tif` hasil skrip Earth Engine Sipakarhutla (6 pita:
+  R, G, B 0-255, kelas 1-3, dNBR×1000, MODIS; UTM; resolusi 10 m), maksimal 50 MB. Dipakai
+  untuk kejadian baru di luar enam area bawaan, atau untuk mengganti citra kejadian (mis. yang
+  lebih bebas awan). Saat diganti, semua titik kejadian itu diklasifikasi ulang dan keputusan
+  ahlinya dihapus; bila ada titik di luar citra baru, penggantian dibatalkan.
+
+### Penyimpanan berkas
+
+Isi gambar **tidak** disimpan di basis data; basis data hanya menyimpan kuncinya
+(tabel `citra_unggahan` dan `foto_kejadian`). Berkasnya disimpan di:
+
+- **Supabase Storage** bila `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` diisi — **wajib di
+  Vercel**, karena disk Vercel tidak permanen. Bucket privat `sipakarhutla` dibuat otomatis
+  (nama lain lewat `SUPABASE_BUCKET`). Browser mengunggah GeoTIFF langsung ke Supabase lewat URL
+  bertanda tangan, jadi tidak kena batas badan permintaan Vercel (±4,5 MB). Foto ditampilkan
+  lewat tautan bertanda tangan yang berlaku 1 jam.
+- **Folder lokal** `backend/data/berkas/` (atau `SIPAKARHUTLA_BERKAS`) bila variabel Supabase
+  kosong — untuk laptop. Folder ini tidak ikut Git.
+
+Isi di Vercel (*Project Settings → Environment Variables*), dari dashboard Supabase
+(*Project Settings → API*):
+
+| Variabel | Isi |
+|---|---|
+| `SUPABASE_URL` | URL proyek, mis. `https://abcd1234.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | kunci *service_role* — rahasia, hanya untuk server; jangan dipakai di frontend |
+| `SUPABASE_BUCKET` | opsional, default `sipakarhutla` |
+
+Data dari versi lama (isi berkas di tabel `scene_files`/`incident_photos`) dipindahkan
+otomatis ke penyimpanan berkas saat backend pertama kali berjalan.
+
+### Menjalankan tes
+
+```powershell
+pip install -r requirements-dev.txt
+python -m pytest backend/tests -q
+```
+
+Setiap tes dijalankan pada SQLite dan, bila `pgserver` terpasang, juga pada PostgreSQL tertanam.
 
 ## Akun Demo
 - **Petugas Lapangan**: `petugas` / `petugas123`

@@ -1,4 +1,5 @@
-import { Link, useParams } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -6,11 +7,16 @@ import {
   Compass,
   Layers,
   MapPin,
+  Pencil,
   PlusCircle,
   Satellite,
   ShieldQuestion,
+  Trash2,
 } from 'lucide-react'
+import { api } from '../api'
 import { useApi } from '../hooks'
+import { InsidenForm } from '../components/forms'
+import { urlFoto } from '../unggah'
 import type { DetailInsiden } from '../types'
 import { KELAS, WARNA_KELAS } from '../types'
 import {
@@ -19,16 +25,23 @@ import {
   EmptyState,
   ErrorState,
   KelasBadge,
+  Konfirmasi,
   Loader,
+  Notice,
   PageHeader,
   StatusInsidenBadge,
   StatusKlasifikasiBadge,
   formatKoordinat,
+  formatTanggal,
 } from '../components/ui'
 
 export default function InsidenDetail() {
   const { id } = useParams()
   const { data, loading, error, reload } = useApi<DetailInsiden>(id ? `/api/insiden/${id}` : null)
+  const navigate = useNavigate()
+  const lokasi = useLocation()
+  const [dialog, setDialog] = useState<'ubah' | 'hapus' | null>(null)
+  const [info, setInfo] = useState<string>(() => (lokasi.state as { info?: string } | null)?.info ?? '')
 
   if (loading) return <Loader label="Memuat detail kejadian…" />
   if (error || !data) return <ErrorState message={error ?? 'Kejadian tidak ditemukan.'} onRetry={reload} />
@@ -48,12 +61,50 @@ export default function InsidenDetail() {
         actions={
           <>
             <StatusInsidenBadge status={data.status} />
+            <button className="btn btn-ghost" onClick={() => setDialog('ubah')}>
+              <Pencil size={16} /> Ubah
+            </button>
+            <button className="btn btn-ghost btn-hapus" onClick={() => setDialog('hapus')}>
+              <Trash2 size={16} /> Hapus
+            </button>
             <Link to={`/titik/baru?insiden=${data.id}`} className="btn btn-primary">
               <PlusCircle size={17} /> Tambah titik
             </Link>
           </>
         }
       />
+
+      {info && <Notice tone="success">{info}</Notice>}
+
+      {dialog === 'ubah' && (
+        <InsidenForm
+          awal={{ ...data, jumlahTitik: data.titik.length }}
+          onClose={() => setDialog(null)}
+          onSaved={(_, catatan) => {
+            setDialog(null)
+            setInfo(`Perubahan kejadian ${data.kode} disimpan.${catatan ? ` ${catatan}` : ''}`)
+            reload()
+          }}
+        />
+      )}
+      {dialog === 'hapus' && (
+        <Konfirmasi
+          judul={`Hapus kejadian ${data.kode}?`}
+          labelHapus="Hapus kejadian"
+          onClose={() => setDialog(null)}
+          onConfirm={async () => {
+            await api(`/api/insiden/${data.id}`, { method: 'DELETE' })
+            navigate('/insiden')
+          }}
+        >
+          {data.titik.length > 0
+            ? `${data.titik.length} titik di kejadian ini, beserta hasil klasifikasi dan keputusan ahlinya, ikut terhapus. Tindakan ini tidak bisa dibatalkan.`
+            : 'Tindakan ini tidak bisa dibatalkan.'}{' '}
+          {data.citra_unggahan
+            ? 'Foto dan citra GeoTIFF unggahan kejadian ini juga ikut dihapus.'
+            : `Citra bawaan area ${data.scene} tidak dihapus dan bisa dipakai lagi untuk kejadian baru.`}
+        </Konfirmasi>
+      )}
 
       <div className="meta-row">
         <span>
@@ -70,14 +121,26 @@ export default function InsidenDetail() {
         </span>
       </div>
 
+      {data.foto_diunggah && (
+        <figure className="card foto-kejadian">
+          <img src={urlFoto(data.id, data.foto_diunggah)} alt={`Foto area pasca karhutla ${data.kode}`} />
+          <figcaption>
+            Foto area pasca karhutla · diunggah {formatTanggal(data.foto_diunggah)}. Hanya dokumentasi; model
+            menilai dari citra satelit di bawah.
+          </figcaption>
+        </figure>
+      )}
+
       <section className="detail-grid">
         <div className="card scene-card">
           <div className="scene-frame">
             <img
-              src={`/api/insiden/${data.id}/thumbnail`}
+              src={`/api/insiden/${data.id}/thumbnail?v=${data.scene}`}
               alt={`Citra RGB area ${data.kode}`}
             />
-            <span className="scene-tag">Komposit RGB</span>
+            <span className="scene-tag">
+              {data.citra_unggahan ? 'Komposit RGB · citra unggahan' : 'Komposit RGB'}
+            </span>
           </div>
           <div className="scene-caption">
             <div>
@@ -170,7 +233,7 @@ export default function InsidenDetail() {
               <thead>
                 <tr>
                   <th>Titik</th>
-                  <th>Kelas AI</th>
+                  <th>Kelas</th>
                   <th>Keyakinan</th>
                   <th>dNBR</th>
                   <th>Status</th>
