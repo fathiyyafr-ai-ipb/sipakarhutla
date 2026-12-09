@@ -6,18 +6,21 @@ Arsitektur: Conv-BN-ReLU -> Conv-BN-ReLU -> MaxPool -> Conv-BN-ReLU ->
 global average pool -> Linear. Input (N, 3, 11, 11), nilai RGB/255*0.3.
 """
 
-import os
 from pathlib import Path
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
+try:
+    from . import konfigurasi
+except ImportError:
+    import konfigurasi
+
 KELAS = ("Rendah", "Sedang", "Tinggi")
 AMBANG_KEYAKINAN = 0.60
 MODEL_NAMA = "CNN Sipakarhutla (model_indo)"
 
-DATA_DIR = Path(os.environ.get("SIPAKARHUTLA_DATA", str(Path(__file__).resolve().parent / "data")))
-_ARTIFACT = DATA_DIR / "model_indo.npz"
+BOBOT = konfigurasi.DATA_DIR / "model_indo.npz"
 
 
 class ModelTidakAda(RuntimeError):
@@ -26,9 +29,7 @@ class ModelTidakAda(RuntimeError):
 
 class ModelKeparahan:
     def __init__(self, path: Path | None = None):
-        if path is None:
-            data_dir = Path(os.environ.get("SIPAKARHUTLA_DATA", str(Path(__file__).resolve().parent / "data")))
-            path = data_dir / "model_indo.npz"
+        path = Path(path) if path is not None else BOBOT
         if not path.exists():
             raise ModelTidakAda(f"Bobot model tidak ditemukan: {path}")
         with np.load(path) as z:

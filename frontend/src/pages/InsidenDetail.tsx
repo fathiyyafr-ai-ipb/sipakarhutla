@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { useApi } from '../hooks'
+import { persen, useKonfigurasi } from '../konfigurasi'
 import { InsidenForm } from '../components/forms'
 import { urlFoto } from '../unggah'
 import type { DetailInsiden } from '../types'
@@ -38,6 +39,7 @@ import {
 export default function InsidenDetail() {
   const { id } = useParams()
   const { data, loading, error, reload } = useApi<DetailInsiden>(id ? `/api/insiden/${id}` : null)
+  const { ambang } = useKonfigurasi()
   const navigate = useNavigate()
   const lokasi = useLocation()
   const [dialog, setDialog] = useState<'ubah' | 'hapus' | null>(null)
@@ -183,7 +185,7 @@ export default function InsidenDetail() {
               <ShieldQuestion size={17} />
               <span>
                 <strong>{data.menunggu} titik menunggu ahli</strong>
-                <small>Keyakinan model di bawah 60%.</small>
+                <small>Keyakinan model di bawah {persen(ambang)}.</small>
               </span>
               <ArrowUpRight size={15} />
             </Link>

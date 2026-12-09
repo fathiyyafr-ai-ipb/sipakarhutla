@@ -5,6 +5,8 @@ Sipakarhutla adalah dashboard web full-stack untuk memantau kejadian kebakaran h
 ## Struktur Repositori
 
 - `backend/` — Backend aktif (FastAPI, Python 3.12, inferensi CNN berbasis NumPy murni, GeoTIFF via `tifffile`, basis data PostgreSQL atau SQLite).
+  - `main.py` merakit aplikasi; rute API per domain ada di `rute/` (`auth`, `dashboard`, `insiden`, `unggah`, `titik`, `verifikasi`, `pengguna`), bagian bersama di `umum.py`.
+  - `store.py` (skema & data), `db.py` (PostgreSQL/SQLite), `penyimpanan.py` (berkas), `scenes.py` (GeoTIFF), `model.py` (CNN), `konfigurasi.py` (env).
 - `frontend/` — Antarmuka web pengguna (React 19, TypeScript, Vite, React Router, Recharts, Lucide).
 - `api/` — Handler serverless (`api/index.py`) untuk deployment Vercel.
 - `tools/referensi_torch/` — Prototipe awal (PyTorch + rasterio) yang digunakan sebagai referensi pengujian (28 uji pytest).

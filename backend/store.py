@@ -33,15 +33,12 @@ except ImportError:
 
 IntegrityError = dbmod.IntegrityError
 
-DATA_DIR = Path(__file__).resolve().parent / "data"
-NAMA_TITIK_CONTOH = DATA_DIR / "nama_titik_contoh.json"
+NAMA_TITIK_CONTOH = konfigurasi.DATA_DIR / "nama_titik_contoh.json"
 
 # Dua titik yang berjarak kurang dari ini (meter) dianggap duplikat.
 JARAK_DUPLIKAT_M = 30
 # Berapa kali pembuatan kode + INSERT diulang bila bentrok UNIQUE pada points.kode.
 MAKS_PERCOBAAN_KODE = 3
-# Awalan kode untuk titik yang tidak terkait kejadian mana pun.
-AWALAN_TANPA_KEJADIAN = "T"
 
 # Foto dikirim lewat API (sudah diperkecil di browser); GeoTIFF diunggah langsung ke
 # penyimpanan berkas (lihat penyimpanan.py), batasnya penyimpanan.aktif().batas_byte.
@@ -64,11 +61,6 @@ CREATE TABLE IF NOT EXISTS users (
   nama TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('petugas','ahli')),
   password_hash TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS sessions (
-  token TEXT PRIMARY KEY,
-  user_id INTEGER NOT NULL REFERENCES users(id),
-  dibuat TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS incidents (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -194,6 +186,8 @@ def init_db():
         db.kunci(dbmod.KUNCI_INIT)
         db.skema(SKEMA)
         dipindah = _migrasi_berkas(db)
+        # Sisa sesi lama: login kini memakai token HMAC tanpa tabel (lihat buat_token).
+        db.execute("DROP TABLE IF EXISTS sessions")
         if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             db.executemany(
                 "INSERT INTO users (username, nama, role, password_hash) VALUES (?,?,?,?)",
@@ -424,13 +418,13 @@ class TitikDuplikat(Exception):
         self.jarak_m = jarak_m
 
 
-def kode_berikutnya(db, insiden_id, kode_insiden):
+def kode_berikutnya(db, kode_insiden):
     """Kode titik berikutnya: '<kode_insiden>-NN', NN = urutan terbesar + 1.
 
     Memakai angka terbesar (bukan COUNT) supaya tidak bentrok bila ada titik yang
-    dihapus. Titik tanpa kejadian memakai awalan 'T' dengan urutan sendiri.
+    dihapus. Setiap titik wajib terkait kejadian (points.insiden_id NOT NULL).
     """
-    awalan = kode_insiden if insiden_id is not None and kode_insiden else AWALAN_TANPA_KEJADIAN
+    awalan = kode_insiden
     pola = re.compile(rf"^{re.escape(awalan)}-(\d+)$")
     terbesar = 0
     for row in db.execute(
@@ -503,7 +497,7 @@ def simpan_titik(
                 dekat = cari_titik_dekat(db, lat, lon)
                 if dekat:
                     raise TitikDuplikat(dekat["kode"], dekat["jarak_m"])
-            kode = kode_berikutnya(db, insiden_id, kode_insiden)
+            kode = kode_berikutnya(db, kode_insiden)
             point_id = db.insert(
                 "INSERT INTO points (insiden_id, kode, nama, lat, lon, scene, catatan, dibuat)"
                 " VALUES (?,?,?,?,?,?,?,?)",
@@ -791,15 +785,3 @@ def verifikasi_token(token: str) -> dict | None:
     if payload.get("exp", 0) < int(time.time()):
         return None
     return payload
-
-
-# ---------- fungsi lama (dipertahankan sebagai no-op agar tidak error) ----------
-
-def buat_sesi(db, user_id):
-    """Deprecated: gunakan buat_token() sebagai gantinya."""
-    return buat_token({"id": user_id, "username": "", "nama": "", "role": "petugas"})
-
-
-def hapus_sesi(db, token):
-    """Deprecated: token HMAC tidak disimpan di DB, tidak perlu dihapus."""
-    pass

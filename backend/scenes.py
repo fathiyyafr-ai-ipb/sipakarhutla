@@ -5,7 +5,6 @@ Band: 0-2 RGB, 3 kelas dNBR (1=Rendah, 2=Sedang, 3=Tinggi),
 Georeferensi dibaca langsung dari tag TIFF (rasterio tidak tersedia).
 """
 
-import os
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,7 +14,12 @@ import numpy as np
 import tifffile
 import utm
 
-DARI_FILE = Path(os.environ.get("SIPAKARHUTLA_DATA", str(Path(__file__).resolve().parent / "data")))
+try:
+    from . import konfigurasi
+except ImportError:
+    import konfigurasi
+
+DARI_FILE = konfigurasi.DATA_DIR
 
 SCENE_FILES = [
     ("K002", "K002_2023_A_data.tif", 2023),

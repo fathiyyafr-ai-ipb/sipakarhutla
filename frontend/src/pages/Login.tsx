@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
@@ -11,7 +11,8 @@ import {
   UserRound,
 } from 'lucide-react'
 import { useAuth } from '../auth'
-import { api, ApiError } from '../api'
+import { ApiError } from '../api'
+import { useKonfigurasi } from '../konfigurasi'
 
 const AKUN = [
   {
@@ -39,13 +40,7 @@ export default function Login() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   // Akun demo hanya ditampilkan bila server berjalan dalam mode demo.
-  const [demo, setDemo] = useState(false)
-
-  useEffect(() => {
-    api<{ demo: boolean }>('/api/konfigurasi')
-      .then((k) => setDemo(k.demo))
-      .catch(() => setDemo(false))
-  }, [])
+  const { demo } = useKonfigurasi()
 
   if (user) return <Navigate to="/" replace />
 
