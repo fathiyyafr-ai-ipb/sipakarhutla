@@ -60,9 +60,14 @@ Backend memilih basis data otomatis:
 Tabel dibuat dan diisi data contoh (2 akun demo + 6 kejadian + 36 titik) otomatis saat backend
 pertama kali berjalan pada basis data yang kosong.
 
-Semua data bisa ditambah, diubah, dan dihapus dari aplikasi: kejadian, titik observasi,
-keputusan verifikasi, dan pengguna (menu **Pengguna**). Membuat keputusan verifikasi baru tetap
-khusus akun ahli.
+Hak akses per peran:
+
+| Tindakan | Petugas | Ahli |
+|---|---|---|
+| Melihat dashboard, kejadian, titik, antrean verifikasi | ✓ | ✓ |
+| Menambah/mengubah/menghapus kejadian & titik, mengganti citra | ✓ | ✓ |
+| Membuat, mengubah, atau menghapus keputusan verifikasi | — | ✓ |
+| Mengelola pengguna (menu **Pengguna**) | — | ✓ |
 
 ### Gambar kejadian
 
@@ -111,6 +116,26 @@ python -m pytest backend/tests -q
 
 Setiap tes dijalankan pada SQLite dan, bila `pgserver` terpasang, juga pada PostgreSQL tertanam.
 
+## Keamanan & Variabel Lingkungan Produksi
+
+Mode produksi aktif otomatis di Vercel (env `VERCEL`), atau dengan `SIPAKARHUTLA_PRODUKSI=1`.
+
+| Variabel | Wajib? | Isi |
+|---|---|---|
+| `SESSION_SECRET` | **Wajib di produksi** | Teks acak ≥ 32 karakter untuk menandatangani cookie sesi. Buat dengan `python -c "import secrets; print(secrets.token_urlsafe(48))"`. Tanpa ini backend menolak berjalan. Mengganti nilainya membuat semua sesi lama tidak berlaku. |
+| `AHLI_AWAL_USERNAME`, `AHLI_AWAL_PASSWORD` | Hanya untuk basis data kosong di produksi | Akun ahli pertama (sandi ≥ 8 karakter). Setelah masuk, buat akun lain lewat menu **Pengguna**. |
+| `SIPAKARHUTLA_DEMO` | Opsional | `1` = buat & tampilkan akun demo; `0` = matikan. Bawaan: aktif di laptop, mati di produksi. |
+| `CORS_ORIGINS` | Opsional | Daftar origin lain (dipisah koma) yang boleh memanggil API dengan cookie. Kosongkan bila frontend dan API satu domain (bawaan Vercel & proxy Vite). |
+
+Di produksi cookie sesi dikirim dengan atribut `Secure` (hanya HTTPS), dan galat server tidak
+lagi menampilkan detail teknis ke browser (detailnya hanya ada di log).
+
 ## Akun Demo
+
+Hanya dibuat dan ditampilkan di layar masuk bila mode demo aktif (bawaan di laptop):
+
 - **Petugas Lapangan**: `petugas` / `petugas123`
 - **Ahli Karhutla**: `ahli` / `ahli123`
+
+> Basis data produksi yang **sudah** berisi akun demo tidak diubah otomatis. Ganti kata sandi
+> atau hapus akun `petugas`/`ahli` lewat menu **Pengguna** setelah membuat akun ahli sendiri.

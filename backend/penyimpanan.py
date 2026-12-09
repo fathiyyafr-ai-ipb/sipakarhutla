@@ -25,6 +25,11 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+try:
+    from . import konfigurasi
+except ImportError:
+    import konfigurasi
+
 DIR_LOKAL_DEFAULT = Path(__file__).resolve().parent / "data" / "berkas"
 # Salinan lokal berkas dari Supabase (dibaca model). Boleh hilang; diunduh ulang bila perlu.
 CACHE_DEFAULT = Path(tempfile.gettempdir()) / "sipakarhutla_cache"
@@ -44,7 +49,7 @@ class BerkasTidakAda(GagalPenyimpanan):
 
 
 def _rahasia():
-    return os.environ.get("SESSION_SECRET", "sipakarhutla-dev-secret-change-in-prod").encode()
+    return konfigurasi.rahasia_sesi()
 
 
 def kunci_baru(jenis: str, ekstensi: str) -> str:

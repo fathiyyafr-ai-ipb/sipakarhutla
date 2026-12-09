@@ -1,6 +1,7 @@
 """API Sipakarhutla + penyajian SPA React."""
 
 import json
+import logging
 import os
 import re
 from contextlib import asynccontextmanager
@@ -14,9 +15,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 try:
-    from . import penyimpanan, scenes, store
+    from . import konfigurasi, penyimpanan, scenes, store
     from .model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA, klasifikasi_patch, model
 except ImportError:
+    import konfigurasi
     import penyimpanan
     import scenes
     import store
@@ -28,6 +30,8 @@ DATA_DIR = Path(os.environ.get("SIPAKARHUTLA_DATA", str(Path(__file__).resolve()
 RINGKASAN = DATA_DIR / "ringkasan_indo.json"
 COOKIE = "siparhutla_sesi"
 UMUR_SESI = timedelta(days=7)
+
+log = logging.getLogger("sipakarhutla")
 
 MODEL_INFO = {
     "nama": MODEL_NAMA,
@@ -57,6 +61,7 @@ except (OSError, ValueError, KeyError, StopIteration):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    konfigurasi.periksa()
     store.init_db()
     model()
     yield
@@ -64,13 +69,16 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Sipakarhutla API", lifespan=lifespan)
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origin_regex=".*",
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Frontend dan API berada di domain yang sama (Vercel rewrites / proxy Vite), jadi CORS
+# hanya dipasang bila ada origin lain yang diizinkan secara eksplisit (CORS_ORIGINS).
+if konfigurasi.origin_cors():
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=konfigurasi.origin_cors(),
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Content-Type"],
+    )
 
 _thumb_cache: dict[str, bytes] = {}
 
@@ -105,11 +113,21 @@ def wajib_user(request: Request):
     return user
 
 
-def wajib_ahli(request: Request):
+def wajib_ahli(request: Request, pesan="Hanya akun ahli yang dapat memverifikasi klasifikasi."):
     user = wajib_user(request)
     if user["role"] != "ahli":
-        raise HTTPException(403, "Hanya akun ahli yang dapat memverifikasi klasifikasi.")
+        raise HTTPException(403, pesan)
     return user
+
+
+PESAN_KELOLA_PENGGUNA = "Hanya akun ahli yang dapat mengelola pengguna."
+PESAN_UBAH_VERIFIKASI = "Hanya akun ahli yang dapat mengubah atau menghapus keputusan verifikasi."
+
+
+@app.get("/api/konfigurasi")
+def konfigurasi_publik():
+    """Pengaturan yang boleh diketahui sebelum masuk (mis. tampilkan akun demo atau tidak)."""
+    return {"demo": konfigurasi.mode_demo()}
 
 
 @app.post("/api/auth/login")
@@ -122,7 +140,8 @@ def login(body: LoginBody, response: Response):
     # Buat stateless HMAC token — tidak disimpan ke DB
     token = store.buat_token(dict(row))
     response.set_cookie(
-        COOKIE, token, max_age=int(UMUR_SESI.total_seconds()), httponly=True, samesite="lax"
+        COOKIE, token, max_age=int(UMUR_SESI.total_seconds()), httponly=True, samesite="lax",
+        secure=konfigurasi.produksi(),
     )
     return {"id": row["id"], "username": row["username"], "nama": row["nama"], "role": row["role"]}
 
@@ -130,7 +149,7 @@ def login(body: LoginBody, response: Response):
 @app.post("/api/auth/logout")
 def logout(response: Response):
     # Token HMAC tidak disimpan di DB, cukup hapus cookie
-    response.delete_cookie(COOKIE, samesite="lax")
+    response.delete_cookie(COOKIE, httponly=True, samesite="lax", secure=konfigurasi.produksi())
     return {"ok": True}
 
 
@@ -520,7 +539,8 @@ def simpan_verifikasi(body: VerifikasiBody, request: Request):
     return {"ok": True, "keputusan": keputusan, "kelas_final": body.kelas_final}
 
 
-# ---------- ubah & hapus (semua pengguna yang masuk boleh) ----------
+# ---------- ubah & hapus ----------
+# Kejadian & titik: semua pengguna yang masuk. Verifikasi & pengguna: khusus ahli.
 
 def _teks(nilai: str, minimal: int, label: str) -> str:
     """Pangkas spasi di tepi, rapikan spasi ganda, dan cek panjang minimal."""
@@ -919,7 +939,7 @@ class VerifikasiUbah(BaseModel):
 
 @app.put("/api/verifikasi/{verifikasi_id}")
 def ubah_verifikasi(verifikasi_id: int, body: VerifikasiUbah, request: Request):
-    wajib_user(request)
+    wajib_ahli(request, PESAN_UBAH_VERIFIKASI)
     if body.kelas_final not in KELAS:
         raise HTTPException(400, "Kelas final harus Rendah, Sedang, atau Tinggi.")
     with store.koneksi() as db:
@@ -942,7 +962,7 @@ def ubah_verifikasi(verifikasi_id: int, body: VerifikasiUbah, request: Request):
 def hapus_verifikasi(verifikasi_id: int, request: Request):
     """Hapus satu keputusan ahli. Bila tidak ada keputusan tersisa, status titik
     kembali mengikuti keyakinan model (menunggu ahli / estimasi model)."""
-    wajib_user(request)
+    wajib_ahli(request, PESAN_UBAH_VERIFIKASI)
     with store.koneksi() as db:
         row = db.execute(
             "SELECT v.classification_id, c.keyakinan FROM verifications v"
@@ -1024,14 +1044,14 @@ def _jumlah_ahli(db):
 
 @app.get("/api/pengguna")
 def daftar_pengguna(request: Request):
-    wajib_user(request)
+    wajib_ahli(request, PESAN_KELOLA_PENGGUNA)
     with store.koneksi() as db:
         return _pengguna_rows(db)
 
 
 @app.post("/api/pengguna")
 def tambah_pengguna(body: PenggunaBaru, request: Request):
-    wajib_user(request)
+    wajib_ahli(request, PESAN_KELOLA_PENGGUNA)
     with store.koneksi() as db:
         if db.execute("SELECT 1 FROM users WHERE username = ?", (body.username,)).fetchone():
             raise HTTPException(409, f"Nama pengguna {body.username} sudah dipakai.")
@@ -1047,7 +1067,7 @@ def tambah_pengguna(body: PenggunaBaru, request: Request):
 
 @app.put("/api/pengguna/{user_id}")
 def ubah_pengguna(user_id: int, body: PenggunaUbah, request: Request):
-    wajib_user(request)
+    wajib_ahli(request, PESAN_KELOLA_PENGGUNA)
     with store.koneksi() as db:
         lama = db.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
         if not lama:
@@ -1071,7 +1091,7 @@ def ubah_pengguna(user_id: int, body: PenggunaUbah, request: Request):
 
 @app.delete("/api/pengguna/{user_id}")
 def hapus_pengguna(user_id: int, request: Request):
-    user = wajib_user(request)
+    user = wajib_ahli(request, PESAN_KELOLA_PENGGUNA)
     if user["id"] == user_id:
         raise HTTPException(400, "Tidak bisa menghapus akun yang sedang dipakai.")
     with store.koneksi() as db:
@@ -1172,7 +1192,12 @@ async def http_error(request: Request, exc: HTTPException):
 
 @app.exception_handler(Exception)
 async def unhandled_error(request: Request, exc: Exception):
-    return JSONResponse({"detail": f"Kesalahan server: {str(exc)}"}, status_code=500)
+    # Detail galat (SQL, path, URL penyimpanan) hanya ke log server, tidak ke browser.
+    log.exception("Galat tak tertangani pada %s %s", request.method, request.url.path)
+    return JSONResponse(
+        {"detail": "Terjadi kesalahan di server. Coba lagi; bila berulang, hubungi pengelola."},
+        status_code=500,
+    )
 
 
 # ---------- SPA ----------

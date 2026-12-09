@@ -20,11 +20,13 @@ import utm
 
 try:
     from . import db as dbmod
+    from . import konfigurasi
     from . import penyimpanan
     from . import scenes
     from .model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA, klasifikasi_patch
 except ImportError:
     import db as dbmod
+    import konfigurasi
     import penyimpanan
     import scenes
     from model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA, klasifikasi_patch
@@ -183,14 +185,32 @@ def init_db():
         if db.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
             db.executemany(
                 "INSERT INTO users (username, nama, role, password_hash) VALUES (?,?,?,?)",
-                [
-                    ("petugas", "Rani Petugas Lapangan", "petugas", hash_password("petugas123")),
-                    ("ahli", "Dr. Bima Ahli Karhutla", "ahli", hash_password("ahli123")),
-                ],
+                _akun_awal(),
             )
             _seed(db)
     if dipindah and jenis_db() == "sqlite":
         dbmod.vacuum_sqlite(DB_PATH)  # kembalikan ruang bekas isi berkas ke sistem
+
+
+AKUN_DEMO = (
+    ("petugas", "Rani Petugas Lapangan", "petugas", "petugas123"),
+    ("ahli", "Dr. Bima Ahli Karhutla", "ahli", "ahli123"),
+)
+
+
+def _akun_awal():
+    """Akun untuk basis data kosong: akun demo (mode demo), atau satu akun ahli dari
+    env AHLI_AWAL_USERNAME/AHLI_AWAL_PASSWORD (produksi)."""
+    if konfigurasi.mode_demo():
+        return [(u, n, r, hash_password(p)) for u, n, r, p in AKUN_DEMO]
+    awal = konfigurasi.ahli_awal()
+    if awal is None:
+        raise konfigurasi.KonfigurasiSalah(
+            "Basis data belum punya akun dan mode demo mati. Isi AHLI_AWAL_USERNAME dan "
+            "AHLI_AWAL_PASSWORD untuk membuat akun ahli pertama (atau SIPAKARHUTLA_DEMO=1)."
+        )
+    username, password = awal
+    return [(username, "Ahli Karhutla", "ahli", hash_password(password))]
 
 
 def _migrasi_berkas(db):
@@ -724,7 +744,6 @@ def _bentrok_kode_titik(exc):
 
 # ---------- HMAC stateless token (tidak butuh DB) ----------
 
-_SECRET_KEY = os.environ.get("SESSION_SECRET", "sipakarhutla-dev-secret-change-in-prod")
 _SESSION_TTL = 7 * 24 * 3600  # 7 hari
 
 
@@ -738,7 +757,7 @@ def buat_token(user_dict: dict) -> str:
         "exp": int(time.time()) + _SESSION_TTL,
     }, ensure_ascii=False, separators=(",", ":"))
     b64 = base64.urlsafe_b64encode(payload.encode()).decode().rstrip("=")
-    tanda = hmac.new(_SECRET_KEY.encode(), b64.encode(), "sha256").hexdigest()
+    tanda = hmac.new(konfigurasi.rahasia_sesi(), b64.encode(), "sha256").hexdigest()
     return f"{b64}.{tanda}"
 
 
@@ -748,7 +767,7 @@ def verifikasi_token(token: str) -> dict | None:
         b64, tanda = token.rsplit(".", 1)
     except ValueError:
         return None
-    expected = hmac.new(_SECRET_KEY.encode(), b64.encode(), "sha256").hexdigest()
+    expected = hmac.new(konfigurasi.rahasia_sesi(), b64.encode(), "sha256").hexdigest()
     if not secrets.compare_digest(tanda, expected):
         return None
     # padding base64

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import {
   ArrowRight,
@@ -11,7 +11,7 @@ import {
   UserRound,
 } from 'lucide-react'
 import { useAuth } from '../auth'
-import { ApiError } from '../api'
+import { api, ApiError } from '../api'
 
 const AKUN = [
   {
@@ -38,6 +38,14 @@ export default function Login() {
   const [lihat, setLihat] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Akun demo hanya ditampilkan bila server berjalan dalam mode demo.
+  const [demo, setDemo] = useState(false)
+
+  useEffect(() => {
+    api<{ demo: boolean }>('/api/konfigurasi')
+      .then((k) => setDemo(k.demo))
+      .catch(() => setDemo(false))
+  }, [])
 
   if (user) return <Navigate to="/" replace />
 
@@ -145,39 +153,43 @@ export default function Login() {
             </button>
           </form>
 
-          <div className="demo-accounts">
-            <p>
-              <span>Akun demo</span> — klik untuk mengisi formulir
-            </p>
-            {AKUN.map(({ peran, username: u, password: p, ikon: Ikon, keterangan }) => (
-              <button
-                key={u}
-                type="button"
-                className="demo-account"
-                onClick={() => {
-                  setUsername(u)
-                  setPassword(p)
-                  setError('')
-                }}
-              >
-                <span className="demo-icon">
-                  <Ikon size={16} />
-                </span>
-                <span className="demo-text">
-                  <strong>{peran}</strong>
-                  <small>{keterangan}</small>
-                </span>
-                <code>
-                  {u} / {p}
-                </code>
-              </button>
-            ))}
-          </div>
+          {demo && (
+            <div className="demo-accounts">
+              <p>
+                <span>Akun demo</span> — klik untuk mengisi formulir
+              </p>
+              {AKUN.map(({ peran, username: u, password: p, ikon: Ikon, keterangan }) => (
+                <button
+                  key={u}
+                  type="button"
+                  className="demo-account"
+                  onClick={() => {
+                    setUsername(u)
+                    setPassword(p)
+                    setError('')
+                  }}
+                >
+                  <span className="demo-icon">
+                    <Ikon size={16} />
+                  </span>
+                  <span className="demo-text">
+                    <strong>{peran}</strong>
+                    <small>{keterangan}</small>
+                  </span>
+                  <code>
+                    {u} / {p}
+                  </code>
+                </button>
+              ))}
+            </div>
+          )}
 
-          <p className="login-foot">
-            Aplikasi demo. Data titik dan verifikasi bersifat contoh; prediksi dihitung dari citra
-            asli.
-          </p>
+          {demo && (
+            <p className="login-foot">
+              Aplikasi demo. Data titik dan verifikasi bersifat contoh; prediksi dihitung dari citra
+              asli.
+            </p>
+          )}
         </div>
       </section>
     </div>

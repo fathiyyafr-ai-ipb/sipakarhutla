@@ -1,7 +1,7 @@
 """Tes tambah/ubah/hapus untuk kejadian, titik, verifikasi, dan pengguna.
 
-Semua pengguna yang masuk boleh mengubah/menghapus (tanpa batas peran), kecuali
-membuat keputusan verifikasi baru yang tetap khusus ahli.
+Kejadian dan titik boleh diubah/dihapus semua pengguna yang masuk. Keputusan
+verifikasi (buat/ubah/hapus) dan pengelolaan pengguna khusus akun ahli.
 """
 
 import pytest
@@ -16,6 +16,12 @@ from .test_titik import _insiden, _login, _titik
 def client(db_path):
     with TestClient(main.app) as c:
         yield _login(c, "petugas", "petugas123")
+
+
+@pytest.fixture
+def ahli(db_path):
+    with TestClient(main.app) as c:
+        yield _login(c, "ahli", "ahli123")
 
 
 def _verifikasi(client, titik, kelas_final, catatan=""):
@@ -185,7 +191,7 @@ def test_ubah_verifikasi(client):
     t = next(x for x in client.get("/api/titik").json() if x["kelas_model"] == "Rendah")
     v = _verifikasi(client, t, "Rendah")
     assert v["keputusan"] == "dikonfirmasi"
-    # Petugas pun boleh mengubah (tanpa batas peran).
+    _login(client, "ahli", "ahli123")
     res = client.put(f"/api/verifikasi/{v['id']}", json={"kelas_final": "Tinggi", "catatan": "revisi"})
     assert res.status_code == 200 and res.json()["keputusan"] == "dikoreksi"
     sesudah = _titik(client, t["kode"])
@@ -197,6 +203,7 @@ def test_hapus_verifikasi_mengembalikan_status(client):
     t = next(x for x in client.get("/api/titik").json() if x["status"] == "menunggu_ahli")
     v = _verifikasi(client, t, "Tinggi")
     assert _titik(client, t["kode"])["status"] == "terverifikasi"
+    _login(client, "ahli", "ahli123")
     res = client.delete(f"/api/verifikasi/{v['id']}")
     assert res.status_code == 200 and res.json()["status"] == "menunggu_ahli"
     kembali = _titik(client, t["kode"])
@@ -210,10 +217,34 @@ def test_verifikasi_baru_tetap_khusus_ahli(client):
     assert res.status_code == 403
 
 
+def test_petugas_tidak_bisa_ubah_atau_hapus_verifikasi(client):
+    t = next(x for x in client.get("/api/titik").json() if x["kelas_model"] == "Rendah")
+    v = _verifikasi(client, t, "Rendah")
+    res = client.put(f"/api/verifikasi/{v['id']}", json={"kelas_final": "Tinggi"})
+    assert res.status_code == 403
+    assert client.delete(f"/api/verifikasi/{v['id']}").status_code == 403
+    sesudah = _titik(client, t["kode"])
+    assert sesudah["kelas"] == "Rendah" and sesudah["status"] == "terverifikasi"
+
+
+def test_petugas_tidak_bisa_kelola_pengguna(client):
+    me = client.get("/api/me").json()
+    pengguna = {"username": "uji_p", "nama": "Uji Petugas", "role": "ahli", "password": "rahasia1"}
+    assert client.get("/api/pengguna").status_code == 403
+    assert client.post("/api/pengguna", json=pengguna).status_code == 403
+    # Termasuk menaikkan peran diri sendiri menjadi ahli.
+    naik = {"username": me["username"], "nama": me["nama"], "role": "ahli"}
+    assert client.put(f"/api/pengguna/{me['id']}", json=naik).status_code == 403
+    assert client.delete("/api/pengguna/1").status_code == 403
+    assert client.get("/api/me").json()["role"] == "petugas"
+    with store.koneksi() as db:
+        assert db.execute("SELECT COUNT(*) FROM users WHERE username = 'uji_p'").fetchone()[0] == 0
+
+
 # ---------- pengguna ----------
 
-def test_crud_pengguna(client):
-    res = client.post(
+def test_crud_pengguna(ahli):
+    res = ahli.post(
         "/api/pengguna",
         json={"username": " Sari.P ", "nama": "Sari Petugas", "role": "petugas", "password": "rahasia1"},
     )
@@ -221,16 +252,16 @@ def test_crud_pengguna(client):
     baru = res.json()
     assert baru["username"] == "sari.p" and baru["jumlah_verifikasi"] == 0
     assert "password" not in baru and "password_hash" not in baru
-    assert any(u["username"] == "sari.p" for u in client.get("/api/pengguna").json())
+    assert any(u["username"] == "sari.p" for u in ahli.get("/api/pengguna").json())
 
     # Duplikat username.
-    dup = client.post(
+    dup = ahli.post(
         "/api/pengguna", json={"username": "sari.p", "nama": "Lain", "role": "ahli", "password": "rahasia1"}
     )
     assert dup.status_code == 409
 
     # Ubah tanpa kata sandi -> sandi lama tetap berlaku.
-    res = client.put(
+    res = ahli.put(
         f"/api/pengguna/{baru['id']}",
         json={"username": "sari.p", "nama": "Sari Ahli", "role": "ahli", "password": ""},
     )
@@ -238,14 +269,14 @@ def test_crud_pengguna(client):
     with TestClient(main.app) as lain:
         assert lain.post("/api/auth/login", json={"username": "sari.p", "password": "rahasia1"}).status_code == 200
         # Ganti sandi.
-        client.put(
+        ahli.put(
             f"/api/pengguna/{baru['id']}",
             json={"username": "sari.p", "nama": "Sari Ahli", "role": "ahli", "password": "sandibaru"},
         )
         assert lain.post("/api/auth/login", json={"username": "sari.p", "password": "rahasia1"}).status_code == 401
         assert lain.post("/api/auth/login", json={"username": "sari.p", "password": "sandibaru"}).status_code == 200
         # Hapus -> sesi yang masih ada ikut tidak berlaku.
-        assert client.delete(f"/api/pengguna/{baru['id']}").status_code == 200
+        assert ahli.delete(f"/api/pengguna/{baru['id']}").status_code == 200
         assert lain.get("/api/me").status_code == 401
 
 
@@ -260,37 +291,38 @@ def test_crud_pengguna(client):
         {"username": "valid1", "nama": "Nama", "role": "petugas"},
     ],
 )
-def test_pengguna_validasi_422(client, body):
-    assert client.post("/api/pengguna", json=body).status_code == 422
+def test_pengguna_validasi_422(ahli, body):
+    assert ahli.post("/api/pengguna", json=body).status_code == 422
 
 
-def test_tidak_bisa_hapus_diri_sendiri(client):
-    me = client.get("/api/me").json()
-    assert client.delete(f"/api/pengguna/{me['id']}").status_code == 400
+def test_tidak_bisa_hapus_diri_sendiri(ahli):
+    me = ahli.get("/api/me").json()
+    assert ahli.delete(f"/api/pengguna/{me['id']}").status_code == 400
 
 
-def test_ahli_terakhir_dilindungi(client):
-    ahli = next(u for u in client.get("/api/pengguna").json() if u["role"] == "ahli")
-    res = client.put(
-        f"/api/pengguna/{ahli['id']}",
-        json={"username": ahli["username"], "nama": ahli["nama"], "role": "petugas"},
+def test_ahli_terakhir_dilindungi(ahli):
+    satu = next(u for u in ahli.get("/api/pengguna").json() if u["role"] == "ahli")
+    res = ahli.put(
+        f"/api/pengguna/{satu['id']}",
+        json={"username": satu["username"], "nama": satu["nama"], "role": "petugas"},
     )
     assert res.status_code == 409
-    assert client.delete(f"/api/pengguna/{ahli['id']}").status_code == 409
+    # Satu-satunya ahli adalah akun yang sedang dipakai, jadi tidak bisa dihapus.
+    assert ahli.delete(f"/api/pengguna/{satu['id']}").status_code == 400
 
 
-def test_pengguna_dengan_verifikasi_tidak_bisa_dihapus(client):
-    client.post(
+def test_pengguna_dengan_verifikasi_tidak_bisa_dihapus(ahli):
+    ahli.post(
         "/api/pengguna",
         json={"username": "ahli2", "nama": "Ahli Kedua", "role": "ahli", "password": "rahasia1"},
     )
-    t = client.get("/api/titik").json()[0]
-    _login(client, "ahli2", "rahasia1")
-    client.post("/api/verifikasi", json={"klasifikasi_id": t["klasifikasi_id"], "kelas_final": "Tinggi"})
-    _login(client, "petugas", "petugas123")
-    ahli2 = next(u for u in client.get("/api/pengguna").json() if u["username"] == "ahli2")
+    t = ahli.get("/api/titik").json()[0]
+    _login(ahli, "ahli2", "rahasia1")
+    ahli.post("/api/verifikasi", json={"klasifikasi_id": t["klasifikasi_id"], "kelas_final": "Tinggi"})
+    _login(ahli, "ahli", "ahli123")
+    ahli2 = next(u for u in ahli.get("/api/pengguna").json() if u["username"] == "ahli2")
     assert ahli2["jumlah_verifikasi"] == 1
-    res = client.delete(f"/api/pengguna/{ahli2['id']}")
+    res = ahli.delete(f"/api/pengguna/{ahli2['id']}")
     assert res.status_code == 409 and "verifikasi" in res.json()["detail"]
 
 

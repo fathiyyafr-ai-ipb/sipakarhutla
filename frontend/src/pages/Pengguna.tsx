@@ -11,12 +11,20 @@ const LABEL_PERAN = { petugas: 'Petugas lapangan', ahli: 'Ahli verifikasi' } as 
 
 export default function PenggunaPage() {
   const { user, refresh } = useAuth()
-  const { data, loading, error, reload } = useApi<Pengguna[]>('/api/pengguna')
+  const isAhli = user?.role === 'ahli'
+  const { data, loading, error, reload } = useApi<Pengguna[]>(isAhli ? '/api/pengguna' : null)
   const [dialog, setDialog] = useState<
     { jenis: 'tambah' } | { jenis: 'ubah' | 'hapus'; p: Pengguna } | null
   >(null)
   const [info, setInfo] = useState('')
 
+  if (!isAhli)
+    return (
+      <>
+        <PageHeader eyebrow="Pengguna" title="Akun petugas dan ahli" />
+        <Notice tone="warning">Hanya akun ahli yang dapat mengelola pengguna.</Notice>
+      </>
+    )
   if (loading) return <Loader label="Memuat pengguna…" />
   if (error || !data) return <ErrorState message={error ?? 'Data tidak tersedia.'} onRetry={reload} />
 
