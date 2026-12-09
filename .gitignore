@@ -198,3 +198,6 @@ build/
 *.db-wal
 # Berkas unggahan (penyimpanan lokal: citra GeoTIFF & foto kejadian)
 backend/data/berkas/
+
+# Catatan pribadi, tidak masuk repo
+docs/

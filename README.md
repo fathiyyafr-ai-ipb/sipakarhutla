@@ -8,10 +8,15 @@ Sipakarhutla adalah dashboard web full-stack untuk memantau kejadian kebakaran h
   - `main.py` merakit aplikasi; rute API per domain ada di `rute/` (`auth`, `dashboard`, `insiden`, `unggah`, `titik`, `verifikasi`, `pengguna`), bagian bersama di `umum.py`.
   - `store.py` (skema & data), `db.py` (PostgreSQL/SQLite), `penyimpanan.py` (berkas), `scenes.py` (GeoTIFF), `model.py` (CNN), `konfigurasi.py` (env).
 - `frontend/` — Antarmuka web pengguna (React 19, TypeScript, Vite, React Router, Recharts, Lucide).
-- `api/` — Handler serverless (`api/index.py`) untuk deployment Vercel.
-- `tools/referensi_torch/` — Prototipe awal (PyTorch + rasterio) yang digunakan sebagai referensi pengujian (28 uji pytest).
-- `tools/bandingkan_backend.py` — Skrip verifikasi output antara backend aktif dan model PyTorch referensi.
+  - `data/` — bobot model `model_indo.npz`, enam citra GeoTIFF contoh `K00x_*_data.tif`, ringkasan pelatihan, dan nama titik contoh.
+- `frontend/src/` — halaman di `pages/`, komponen di `components/`, akses API di `api.ts`/`hooks.ts`, konfigurasi server (mode demo, ambang keyakinan) di `konfigurasi.ts`.
 - `riset/` — Notebook pelatihan data Indonesia (`03_latih_uji_data_Indonesia.ipynb`) dan spesifikasi teknis (`PROMPT.md`).
+- `tools/daftar_titik_seed.py` — Mencetak daftar 36 titik contoh (untuk menamai titik di `nama_titik_contoh.json`).
+- `arsip/` — Bahan pembanding yang tidak dipakai aplikasi: checkpoint PyTorch asli `model_indo.pt`, prototipe awal, dan skrip `bandingkan_backend.py` (lihat `arsip/README.md`).
+- `api/index.py` — Sisa entri Vercel lama; deploy kini memakai `services` di `vercel.json` (`backend/main.py`).
+
+Deploy Vercel hanya mengunggah yang dibutuhkan; `arsip/`, `riset/`, `tools/`, dan tes
+dikecualikan lewat `.vercelignore`.
 
 ---
 
