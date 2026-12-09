@@ -164,8 +164,7 @@ function ReviewPanel({
 
           {!isAhli && (
             <Notice tone="warning">
-              Masuk sebagai ahli untuk mengonfirmasi atau mengoreksi hasil ini. Akun petugas hanya
-              dapat memantau.
+              Hanya ahli yang dapat mengonfirmasi atau mengoreksi hasil ini.
             </Notice>
           )}
 
@@ -215,7 +214,7 @@ export default function VerifikasiPage() {
       <PageHeader
         eyebrow="Verifikasi ahli"
         title="Antrean hasil estimasi"
-        description={`Ahli mengonfirmasi atau mengoreksi hasil model. Titik dengan keyakinan di bawah ${persen(ambang)} diprioritaskan.`}
+        description={`Titik dengan keyakinan di bawah ${persen(ambang)} didahulukan.`}
         actions={
           <span className="badge badge-soft">
             <Users size={14} /> {data.menunggu} menunggu
@@ -310,7 +309,6 @@ export default function VerifikasiPage() {
           <div className="card-head">
             <div>
               <h2>Riwayat verifikasi</h2>
-              <p>Titik yang sudah ditinjau ahli.</p>
             </div>
           </div>
           <div className="table-wrap">

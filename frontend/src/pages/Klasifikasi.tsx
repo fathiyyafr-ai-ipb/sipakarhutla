@@ -122,7 +122,7 @@ export default function KlasifikasiPage() {
       <PageHeader
         eyebrow={`Hasil klasifikasi · ${data.insiden}`}
         title={data.nama}
-        description={`Patch 330 m × 330 m dari citra Sentinel-2 yang dinilai CNN. Kode titik ${data.kode}.`}
+        description={`Kode titik ${data.kode}`}
         actions={
           <>
             <StatusKlasifikasiBadge status={data.status} />
@@ -186,8 +186,7 @@ export default function KlasifikasiPage() {
 
           {data.status === 'menunggu_ahli' && (
             <Notice tone="warning">
-              Keyakinan model di bawah {persen(ambang)}. Titik ini masuk antrean verifikasi ahli; hasil di
-              samping adalah estimasi, bukan keputusan final.
+              Keyakinan di bawah {persen(ambang)}: masih estimasi, menunggu keputusan ahli.
             </Notice>
           )}
 
@@ -211,7 +210,6 @@ export default function KlasifikasiPage() {
           <div className="card-head">
             <div>
               <h2>Informasi titik</h2>
-              <p>Metadata dan referensi dari citra.</p>
             </div>
           </div>
           <dl className="info-list">
@@ -268,7 +266,7 @@ export default function KlasifikasiPage() {
             </button>
           ) : (
             <Notice tone="info">
-              Masuk sebagai ahli untuk mengonfirmasi atau mengoreksi hasil ini.
+              Hanya ahli yang dapat mengonfirmasi atau mengoreksi hasil ini.
             </Notice>
           )}
 

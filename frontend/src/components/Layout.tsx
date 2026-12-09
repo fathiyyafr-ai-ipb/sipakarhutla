@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { useAuth } from '../auth'
+import { useKonfigurasi } from '../konfigurasi'
 import { Avatar } from './ui'
 
 const MENU = [
@@ -37,6 +38,7 @@ function judulHalaman(path: string) {
 
 export default function Layout() {
   const { user, logout } = useAuth()
+  const { demo } = useKonfigurasi()
   const [buka, setBuka] = useState(false)
   const lokasi = useLocation()
 
@@ -82,14 +84,6 @@ export default function Layout() {
           ))}
         </nav>
 
-        <div className="sidebar-note">
-          <span className="pulse-dot" />
-          <div>
-            <strong>Data demo</strong>
-            <p>Citra asli Kalimantan 2019–2023. Prediksi model nyata.</p>
-          </div>
-        </div>
-
         <div className="sidebar-foot">
           <Avatar nama={user?.nama ?? 'Pengguna'} />
           <div className="sidebar-user">
@@ -115,9 +109,11 @@ export default function Layout() {
             <strong>{judulHalaman(lokasi.pathname)}</strong>
           </div>
           <div className="topbar-right">
-            <span className="demo-pill">
-              <span className="pulse-dot" /> Data demo
-            </span>
+            {demo && (
+              <span className="demo-pill">
+                <span className="pulse-dot" /> Mode demo
+              </span>
+            )}
             <span className="topbar-date">{today}</span>
           </div>
         </header>

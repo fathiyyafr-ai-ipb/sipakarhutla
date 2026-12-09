@@ -35,7 +35,7 @@ export default function PenggunaPage() {
       <PageHeader
         eyebrow="Pengguna"
         title="Akun petugas dan ahli"
-        description="Petugas menambah titik observasi; ahli memberi keputusan verifikasi. Minimal satu akun ahli harus tetap ada."
+        description="Minimal satu akun ahli harus tetap ada."
         actions={
           <button className="btn btn-primary" onClick={() => setDialog({ jenis: 'tambah' })}>
             <UserPlus size={17} /> Tambah pengguna

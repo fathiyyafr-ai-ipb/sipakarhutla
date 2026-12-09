@@ -1,12 +1,10 @@
-"""Ringkasan dashboard dan info kualitas model."""
-
-import json
+"""Ringkasan dashboard."""
 
 from fastapi import APIRouter, Request
 
 try:
-    from .. import konfigurasi, store
-    from ..model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA
+    from .. import store
+    from ..model import KELAS
     from ..umum import (
         wajib_user,
         KELAS_EFEKTIF,
@@ -15,9 +13,8 @@ try:
         baris_insiden,
     )
 except ImportError:  # Vercel menjalankan folder backend/ sebagai akar
-    import konfigurasi
     import store
-    from model import AMBANG_KEYAKINAN, KELAS, MODEL_NAMA
+    from model import KELAS
     from umum import (
         wajib_user,
         KELAS_EFEKTIF,
@@ -28,35 +25,6 @@ except ImportError:  # Vercel menjalankan folder backend/ sebagai akar
 
 
 router = APIRouter()
-RINGKASAN = konfigurasi.DATA_DIR / "ringkasan_indo.json"
-
-
-MODEL_INFO = {
-    "nama": MODEL_NAMA,
-    "ambang": AMBANG_KEYAKINAN,
-    "akurasi": 0.841,
-    "macro_f1": 0.709,
-    "recall_sedang": 0.626,
-    "auc_tinggi": 0.974,
-    "catatan": "Skor resmi dari uji leave-one-event-out di enam kejadian Kalimantan. "
-    "Label berasal dari dNBR (satelit), bukan pengamatan lapangan.",
-}
-
-
-try:
-    _ringkasan = json.loads(RINGKASAN.read_text(encoding="utf-8"))
-    _cnn = next(r for r in _ringkasan["tabel_model"] if r["model"].startswith("CNN dari nol"))
-    MODEL_INFO.update(
-        akurasi=_cnn["akurasi"],
-        macro_f1=_cnn["macro_F1"],
-        recall_sedang=_cnn["recall_Sedang"],
-        auc_tinggi=_cnn["AUC_Tinggi"],
-    )
-    _amb = next(r for r in _ringkasan["ambang"] if abs(r["ambang"] - AMBANG_KEYAKINAN) < 1e-6)
-    MODEL_INFO["porsi_diputuskan"] = _amb["persen_diputuskan_model"]
-    MODEL_INFO["akurasi_diputuskan"] = _amb["akurasi_diputuskan"]
-except (OSError, ValueError, KeyError, StopIteration):
-    pass
 
 
 @router.get("/api/dashboard")
@@ -109,5 +77,4 @@ def dashboard(request: Request):
         "distribusi": distribusi,
         "sebaran": list(sebaran.values()),
         "terbaru": [dengan_bool(dict(r)) for r in terbaru],
-        "model": MODEL_INFO,
     }
