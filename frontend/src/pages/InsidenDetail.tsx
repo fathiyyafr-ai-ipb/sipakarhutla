@@ -160,7 +160,7 @@ export default function InsidenDetail() {
           <div className="card-head">
             <div>
               <h2>Ringkasan keparahan</h2>
-              <p>{data.titik.length} titik sudah diklasifikasi model.</p>
+              <p>{data.titik.length ? `${data.titik.length} titik` : 'Belum ada titik.'}</p>
             </div>
           </div>
           <div className="class-rows">
@@ -190,7 +190,7 @@ export default function InsidenDetail() {
               <ArrowUpRight size={15} />
             </Link>
           ) : (
-            <div className="inline-ok">Semua titik sudah cukup yakin atau terverifikasi.</div>
+            data.titik.length > 0 && <div className="inline-ok">Tidak ada titik yang menunggu ahli.</div>
           )}
 
           <dl className="coord-list">
@@ -214,7 +214,6 @@ export default function InsidenDetail() {
         <div className="card-head">
           <div>
             <h2>Titik observasi</h2>
-            <p>Klik titik untuk melihat probabilitas dan riwayat verifikasi.</p>
           </div>
           <span className="chip-soft">{data.titik.length} titik</span>
         </div>

@@ -58,18 +58,6 @@ export interface Distribusi {
   jumlah: number
 }
 
-export interface ModelInfo {
-  nama: string
-  ambang: number
-  akurasi: number
-  macro_f1: number
-  recall_sedang: number
-  auc_tinggi: number
-  catatan: string
-  porsi_diputuskan?: number
-  akurasi_diputuskan?: number
-}
-
 export interface TitikRingkas {
   id: number
   kode: string
@@ -118,7 +106,6 @@ export interface DashboardData {
   distribusi: Distribusi[]
   sebaran: Array<{ kode: string } & Record<Kelas, number>>
   terbaru: TitikTerbaru[]
-  model: ModelInfo
 }
 
 export interface TitikInsiden extends TitikRingkas {

@@ -13,16 +13,14 @@ import {
 } from 'recharts'
 import {
   ArrowRight,
-  ClipboardCheck,
   Flame,
   MapPinned,
   PlusCircle,
   ShieldQuestion,
-  Sparkles,
   TriangleAlert,
 } from 'lucide-react'
 import { useApi } from '../hooks'
-import { persen } from '../konfigurasi'
+import { persen, useKonfigurasi } from '../konfigurasi'
 import type { DashboardData } from '../types'
 import { KELAS, WARNA_KELAS } from '../types'
 import InsidenCard from '../components/InsidenCard'
@@ -54,7 +52,7 @@ function Stat({
 }: {
   label: string
   value: number
-  hint: string
+  hint?: string
   icon: typeof Flame
   tone: string
   to?: string
@@ -67,7 +65,7 @@ function Stat({
       <div className="stat-body">
         <p>{label}</p>
         <strong>{value.toLocaleString('id-ID')}</strong>
-        <small>{hint}</small>
+        {hint && <small>{hint}</small>}
       </div>
       {to && <ArrowRight className="stat-arrow" size={16} />}
     </>
@@ -83,19 +81,19 @@ function Stat({
 
 export default function Dashboard() {
   const { data, loading, error, reload } = useApi<DashboardData>('/api/dashboard')
+  const { ambang } = useKonfigurasi()
 
   if (loading) return <Loader label="Menyiapkan ringkasan pemantauan…" />
   if (error || !data) return <ErrorState message={error ?? 'Data tidak tersedia.'} onRetry={reload} />
 
   const totalKelas = data.distribusi.reduce((n, d) => n + d.jumlah, 0)
-  const { statistik, model } = data
+  const { statistik } = data
 
   return (
     <>
       <PageHeader
         eyebrow="Ringkasan pemantauan"
         title={`Selamat datang, ${data.pengguna.nama.split(' ')[0]}.`}
-        description="Pantau keparahan karhutla di enam area citra Kalimantan dan tinjau estimasi model yang belum meyakinkan."
         actions={
           <Link to="/titik/baru" className="btn btn-primary">
             <PlusCircle size={17} /> Tambah titik
@@ -107,7 +105,6 @@ export default function Dashboard() {
         <Stat
           label="Kejadian dipantau"
           value={statistik.kejadian}
-          hint="Area citra Kalimantan"
           icon={Flame}
           tone="forest"
           to="/insiden"
@@ -115,7 +112,6 @@ export default function Dashboard() {
         <Stat
           label="Titik observasi"
           value={statistik.titik}
-          hint="Titik dengan hasil klasifikasi"
           icon={MapPinned}
           tone="sage"
           to="/titik"
@@ -123,7 +119,7 @@ export default function Dashboard() {
         <Stat
           label="Menunggu verifikasi"
           value={statistik.menunggu}
-          hint={`Keyakinan model di bawah ${persen(model.ambang)}`}
+          hint={`Keyakinan model di bawah ${persen(ambang)}`}
           icon={ShieldQuestion}
           tone="amber"
           to="/verifikasi"
@@ -131,7 +127,6 @@ export default function Dashboard() {
         <Stat
           label="Titik keparahan tinggi"
           value={statistik.tinggi}
-          hint="Perlu perhatian prioritas"
           icon={TriangleAlert}
           tone="rust"
           to="/titik?kelas=Tinggi"
@@ -143,7 +138,6 @@ export default function Dashboard() {
           <div className="card-head">
             <div>
               <h2>Titik per area</h2>
-              <p>Sebaran hasil klasifikasi model pada tiap kejadian.</p>
             </div>
             <span className="chip-soft">{statistik.titik} titik</span>
           </div>
@@ -179,7 +173,6 @@ export default function Dashboard() {
           <div className="card-head">
             <div>
               <h2>Distribusi keparahan</h2>
-              <p>Estimasi model untuk seluruh titik.</p>
             </div>
           </div>
           <div className="donut-wrap">
@@ -222,7 +215,6 @@ export default function Dashboard() {
       <div className="section-head">
         <div>
           <h2>Kejadian terpantau</h2>
-          <p>Enam area citra Sentinel-2 dari dataset Sipakarhutla.</p>
         </div>
         <Link to="/insiden" className="link-arrow">
           Lihat semua <ArrowRight size={15} />
@@ -234,12 +226,11 @@ export default function Dashboard() {
         ))}
       </section>
 
-      <section className="dash-grid bottom">
+      <section>
         <div className="card">
           <div className="card-head">
             <div>
               <h2>Titik terbaru</h2>
-              <p>Hasil klasifikasi yang paling akhir masuk.</p>
             </div>
             <Link to="/titik" className="link-arrow">
               Semua titik <ArrowRight size={15} />
@@ -288,45 +279,6 @@ export default function Dashboard() {
               </table>
             </div>
           )}
-        </div>
-
-        <div className="card model-panel">
-          <div className="model-head">
-            <span className="model-icon">
-              <Sparkles size={17} />
-            </span>
-            <div>
-              <h2>Kualitas model</h2>
-              <p>{model.nama}</p>
-            </div>
-          </div>
-          <div className="metric-grid">
-            <div>
-              <strong>{(model.akurasi * 100).toFixed(1)}%</strong>
-              <span>Akurasi uji</span>
-            </div>
-            <div>
-              <strong>{model.macro_f1.toFixed(3)}</strong>
-              <span>Macro-F1</span>
-            </div>
-            <div>
-              <strong>{model.auc_tinggi.toFixed(3)}</strong>
-              <span>AUC kelas Tinggi</span>
-            </div>
-          </div>
-          <ul className="model-notes">
-            <li>
-              <ClipboardCheck size={15} /> Ambang {Math.round(model.ambang * 100)}%: estimasi di bawahnya
-              masuk antrean ahli.
-            </li>
-            {model.porsi_diputuskan !== undefined && (
-              <li>
-                <ClipboardCheck size={15} /> {(model.porsi_diputuskan * 100).toFixed(1)}% titik diputuskan
-                model pada uji; {(model.akurasi_diputuskan! * 100).toFixed(1)}% di antaranya benar.
-              </li>
-            )}
-          </ul>
-          <p className="disclaimer">{model.catatan}</p>
         </div>
       </section>
     </>

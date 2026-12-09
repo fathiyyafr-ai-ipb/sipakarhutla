@@ -43,7 +43,7 @@ export default function InsidenPage() {
       <PageHeader
         eyebrow="Kejadian"
         title="Area pemantauan karhutla"
-        description="Kejadian dari citra Sentinel-2 Kalimantan. Status area mengikuti kelas keparahan tertinggi dari titik yang sudah diklasifikasi."
+        description="Status area mengikuti kelas keparahan tertinggi dari titiknya."
         actions={
           <>
             <button className="btn btn-ghost" onClick={() => setTambah(true)}>

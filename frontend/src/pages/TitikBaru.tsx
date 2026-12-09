@@ -122,7 +122,6 @@ export default function TitikBaru() {
         <PageHeader
           eyebrow="Titik berhasil ditambahkan"
           title={`${hasil.kode} · ${hasil.nama} sudah diklasifikasi`}
-          description="Patch citra di sekitar koordinat sudah diambil dan dinilai model. Lanjutkan ke halaman hasil untuk melihat probabilitas lengkap."
         />
         <div className="card success-card">
           <div className="success-head">
@@ -140,7 +139,7 @@ export default function TitikBaru() {
           <StatusKlasifikasiBadge status={hasil.status} />
           {hasil.status === 'menunggu_ahli' && (
             <Notice tone="warning">
-              Keyakinan model di bawah {persen(ambang)}. Titik ini otomatis masuk antrean verifikasi ahli.
+              Keyakinan di bawah {persen(ambang)}: masuk antrean ahli.
             </Notice>
           )}
           <div className="success-actions">
@@ -164,7 +163,7 @@ export default function TitikBaru() {
       <PageHeader
         eyebrow="Tambah titik"
         title="Klasifikasi titik baru"
-        description="Masukkan koordinat di dalam salah satu area citra. Sistem mengambil patch 330 m dan menjalankan model CNN pada citra asli."
+        description="Koordinat harus berada di dalam salah satu area citra."
       />
 
       <div className="form-grid">
