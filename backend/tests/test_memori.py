@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from backend import main, scenes
+from backend.rute import insiden
 
 from .test_titik import _insiden, _login
 
@@ -63,16 +64,16 @@ def test_thumbnail_dibuang_saat_kejadian_dihapus(db_path):
         _login(c, "petugas", "petugas123")
         k = _insiden(c, "K004")
         assert c.get(f"/api/insiden/{k['id']}/thumbnail").status_code == 200
-        assert k["scene"] in main._thumb_cache
+        assert k["scene"] in insiden._thumb_cache
         assert c.delete(f"/api/insiden/{k['id']}").status_code == 200
-        assert k["scene"] not in main._thumb_cache
+        assert k["scene"] not in insiden._thumb_cache
 
 
 def test_cache_thumbnail_dibatasi(db_path, monkeypatch):
-    monkeypatch.setattr(main, "_thumb_cache", main.OrderedDict())
-    monkeypatch.setattr(main, "MAKS_THUMBNAIL", 2)
+    monkeypatch.setattr(insiden, "_thumb_cache", scenes.OrderedDict())
+    monkeypatch.setattr(insiden, "MAKS_THUMBNAIL", 2)
     with TestClient(main.app) as c:
         _login(c, "petugas", "petugas123")
         for kode in ("K002", "K003", "K004"):
             assert c.get(f"/api/insiden/{_insiden(c, kode)['id']}/thumbnail").status_code == 200
-    assert list(main._thumb_cache) == ["K003", "K004"]
+    assert list(insiden._thumb_cache) == ["K003", "K004"]

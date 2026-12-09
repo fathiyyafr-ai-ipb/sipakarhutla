@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { useApi } from '../hooks'
+import { persen, useKonfigurasi } from '../konfigurasi'
 import { useAuth } from '../auth'
 import type { DetailTitik, VerifikasiRecord } from '../types'
 import { KELAS, WARNA_KELAS } from '../types'
@@ -30,6 +31,7 @@ export default function KlasifikasiPage() {
   const baru = params.get('baru') === '1'
   const navigate = useNavigate()
   const { user } = useAuth()
+  const { ambang } = useKonfigurasi()
   const { data, loading, error, reload } = useApi<DetailTitik>(id ? `/api/titik/${id}` : null)
   const [dialog, setDialog] = useState<
     | { jenis: 'ubah' | 'hapus' }
@@ -184,7 +186,7 @@ export default function KlasifikasiPage() {
 
           {data.status === 'menunggu_ahli' && (
             <Notice tone="warning">
-              Keyakinan model di bawah 60%. Titik ini masuk antrean verifikasi ahli; hasil di
+              Keyakinan model di bawah {persen(ambang)}. Titik ini masuk antrean verifikasi ahli; hasil di
               samping adalah estimasi, bukan keputusan final.
             </Notice>
           )}

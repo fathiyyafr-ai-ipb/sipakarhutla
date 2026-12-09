@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Crosshair, Loader2, MapPin, Sparkles } from 'lucide-react'
 import { api, ApiError } from '../api'
 import { useApi } from '../hooks'
+import { persen, useKonfigurasi } from '../konfigurasi'
 import type { Insiden, SceneArea, TitikBaruHasil, TitikDuplikatDetail } from '../types'
 
 /** Citra unggahan memakai kode internal (U…); tampilkan kode kejadiannya. */
@@ -46,6 +47,7 @@ export default function TitikBaru() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const awal = Number(params.get('insiden')) || undefined
+  const { ambang } = useKonfigurasi()
   const { data: area, loading: loadingArea, error: errorArea, reload } = useApi<SceneArea[]>(
     '/api/scene-areas',
   )
@@ -138,7 +140,7 @@ export default function TitikBaru() {
           <StatusKlasifikasiBadge status={hasil.status} />
           {hasil.status === 'menunggu_ahli' && (
             <Notice tone="warning">
-              Keyakinan model di bawah 60%. Titik ini otomatis masuk antrean verifikasi ahli.
+              Keyakinan model di bawah {persen(ambang)}. Titik ini otomatis masuk antrean verifikasi ahli.
             </Notice>
           )}
           <div className="success-actions">

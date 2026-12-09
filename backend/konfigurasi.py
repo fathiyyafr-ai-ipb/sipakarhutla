@@ -1,5 +1,7 @@
 """Pengaturan keamanan yang dibaca dari variabel lingkungan.
 
+Juga lokasi folder data (`SIPAKARHUTLA_DATA`, bawaan `backend/data`).
+
 Mode produksi aktif di Vercel (env `VERCEL` diisi otomatis) atau bila
 `SIPAKARHUTLA_PRODUKSI=1`. Di mode produksi:
 
@@ -9,6 +11,10 @@ Mode produksi aktif di Vercel (env `VERCEL` diisi otomatis) atau bila
 """
 
 import os
+from pathlib import Path
+
+# Folder data bawaan: bobot model, citra K002-K007, ringkasan evaluasi, nama titik contoh.
+DATA_DIR = Path(os.environ.get("SIPAKARHUTLA_DATA") or Path(__file__).resolve().parent / "data")
 
 # Hanya untuk laptop/tes. Tidak pernah dipakai di mode produksi.
 _RAHASIA_PENGEMBANGAN = "sipakarhutla-dev-secret-hanya-untuk-laptop"

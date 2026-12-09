@@ -3,7 +3,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import main, store
+from backend import main, scenes, store
+from backend.rute import titik as rute_titik
 
 # Geseran ~110-330 m dari titik seed: cukup jauh dari ambang duplikat 30 m.
 GESERAN_JAUH = [
@@ -88,19 +89,21 @@ def test_kode_tidak_bentrok_setelah_titik_dihapus(client, db_path):
     assert res.json()["kode"] == "K002-07"
 
 
-def test_kode_tanpa_kejadian_memakai_awalan_t(db_path):
+def test_kode_awalan_baru_mulai_dari_01(db_path):
     with store.koneksi() as db:
-        assert store.kode_berikutnya(db, None, None) == "T-01"
+        assert store.kode_berikutnya(db, "K099") == "K099-01"
+        # Karakter LIKE (_ dan %) pada kode kejadian diperlakukan sebagai huruf biasa.
+        assert store.kode_berikutnya(db, "K_02") == "K_02-01"
 
 
 def test_simpan_titik_mengulang_bila_kode_bentrok(db_path, monkeypatch):
     asli = store.kode_berikutnya
     panggilan = []
 
-    def palsu(db, insiden_id, kode_insiden):
+    def palsu(db, kode_insiden):
         panggilan.append(1)
         # Dua percobaan pertama memakai kode yang sudah ada (simulasi balapan).
-        return "K002-01" if len(panggilan) < 3 else asli(db, insiden_id, kode_insiden)
+        return "K002-01" if len(panggilan) < 3 else asli(db, kode_insiden)
 
     monkeypatch.setattr(store, "kode_berikutnya", palsu)
     hasil = {"kelas": "Rendah", "probabilitas": {"Rendah": 1, "Sedang": 0, "Tinggi": 0}, "keyakinan": 0.9}
@@ -131,8 +134,8 @@ def test_titik_duplikat_ditolak_409_tanpa_inferensi(client, monkeypatch):
     def jangan_dipanggil(*a, **k):
         raise AssertionError("inferensi tidak boleh berjalan untuk titik duplikat")
 
-    monkeypatch.setattr(main, "klasifikasi_patch", jangan_dipanggil)
-    monkeypatch.setattr(main.scenes, "ekstrak", jangan_dipanggil)
+    monkeypatch.setattr(rute_titik, "klasifikasi_patch", jangan_dipanggil)
+    monkeypatch.setattr(scenes, "ekstrak", jangan_dipanggil)
 
     acuan = _titik(client, "K002-01")
     res = client.post(
@@ -291,3 +294,18 @@ def test_konfirmasi_ahli_bukan_koreksi(client):
     client.post("/api/verifikasi", json={"klasifikasi_id": t["klasifikasi_id"], "kelas_final": t["kelas_model"]})
     sesudah = _titik(client, t["kode"])
     assert sesudah["dikoreksi"] is False and sesudah["kelas"] == t["kelas_model"]
+
+
+def test_filter_daftar_titik(client):
+    semua = client.get("/api/titik").json()
+    k002 = _insiden(client, "K002")
+    per_insiden = client.get(f"/api/titik?insiden_id={k002['id']}").json()
+    assert per_insiden and {t["insiden"] for t in per_insiden} == {"K002"}
+    assert len(per_insiden) == sum(1 for t in semua if t["insiden_id"] == k002["id"])
+    for kelas in ("Rendah", "sedang", "TINGGI"):
+        hasil = client.get(f"/api/titik?kelas={kelas}").json()
+        assert [t["kode"] for t in hasil] == [t["kode"] for t in semua if t["kelas"].lower() == kelas.lower()]
+    menunggu = client.get("/api/titik?status=menunggu_ahli").json()
+    assert [t["kode"] for t in menunggu] == [t["kode"] for t in semua if t["status"] == "menunggu_ahli"]
+    gabungan = client.get(f"/api/titik?insiden_id={k002['id']}&status=menunggu_ahli").json()
+    assert all(t["insiden"] == "K002" and t["status"] == "menunggu_ahli" for t in gabungan)

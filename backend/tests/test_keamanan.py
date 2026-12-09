@@ -75,11 +75,11 @@ def test_origin_cors_dari_env(monkeypatch):
 
 def test_konfigurasi_publik_dan_mode_demo(db_path, monkeypatch):
     with TestClient(main.app) as c:
-        assert c.get("/api/konfigurasi").json() == {"demo": True}
+        assert c.get("/api/konfigurasi").json() == {"demo": True, "ambang": 0.6}
     monkeypatch.setenv("SIPAKARHUTLA_PRODUKSI", "1")
     monkeypatch.setenv("SESSION_SECRET", RAHASIA_UJI)
     with TestClient(main.app) as c:
-        assert c.get("/api/konfigurasi").json() == {"demo": False}
+        assert c.get("/api/konfigurasi").json()["demo"] is False
     monkeypatch.setenv("SIPAKARHUTLA_DEMO", "1")
     assert konfigurasi.mode_demo()
 

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { CheckCircle2, ShieldCheck, Users } from 'lucide-react'
 import { api } from '../api'
 import { useApi } from '../hooks'
+import { persen, useKonfigurasi } from '../konfigurasi'
 import { useAuth } from '../auth'
 import type { AntreanItem, VerifikasiData } from '../types'
 import { KELAS, WARNA_KELAS } from '../types'
@@ -188,6 +189,7 @@ function ReviewPanel({
 
 export default function VerifikasiPage() {
   const { user } = useAuth()
+  const { ambang } = useKonfigurasi()
   const { data, loading, error, reload } = useApi<VerifikasiData>('/api/verifikasi')
   const [filter, setFilter] = useState<'menunggu' | 'semua'>('menunggu')
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -213,7 +215,7 @@ export default function VerifikasiPage() {
       <PageHeader
         eyebrow="Verifikasi ahli"
         title="Antrean hasil estimasi"
-        description="Ahli mengonfirmasi atau mengoreksi hasil model. Titik dengan keyakinan di bawah 60% diprioritaskan."
+        description={`Ahli mengonfirmasi atau mengoreksi hasil model. Titik dengan keyakinan di bawah ${persen(ambang)} diprioritaskan.`}
         actions={
           <span className="badge badge-soft">
             <Users size={14} /> {data.menunggu} menunggu

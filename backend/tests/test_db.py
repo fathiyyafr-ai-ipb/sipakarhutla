@@ -102,3 +102,11 @@ def test_koneksi_menganggur_dibatasi(db_path, monkeypatch):
     b.__exit__(None, None, None)
     assert sum(len(v) for v in dbmod._idle.values()) == 1
     assert db_b.conn.closed
+
+
+def test_tabel_sessions_lama_dihapus(db_path):
+    with store.koneksi() as db:
+        db.execute("CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY)")
+    store.init_db()
+    with store.koneksi() as db:
+        assert not db.ada_tabel("sessions")

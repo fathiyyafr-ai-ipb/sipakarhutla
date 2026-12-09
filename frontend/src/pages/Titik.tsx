@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ArrowUpRight, PlusCircle, Search } from 'lucide-react'
 import { useApi } from '../hooks'
+import { persen, useKonfigurasi } from '../konfigurasi'
 import type { Kelas, StatusKlasifikasi, TitikRingkas } from '../types'
 import { KELAS } from '../types'
 import {
@@ -26,6 +27,7 @@ const STATUS: Array<{ value: StatusKlasifikasi | ''; label: string }> = [
 export default function TitikPage() {
   const [params] = useSearchParams()
   const { data, loading, error, reload } = useApi<TitikRingkas[]>('/api/titik')
+  const { ambang } = useKonfigurasi()
   const [q, setQ] = useState('')
   const [kelas, setKelas] = useState<Kelas | ''>(() => {
     const awal = params.get('kelas')
@@ -61,7 +63,7 @@ export default function TitikPage() {
       <PageHeader
         eyebrow="Titik observasi"
         title="Hasil klasifikasi per titik"
-        description="Setiap titik mewakili patch 330 × 330 m dari citra Sentinel-2 yang dinilai CNN. Keyakinan di bawah 60% otomatis masuk antrean ahli."
+        description={`Setiap titik mewakili patch 330 × 330 m dari citra Sentinel-2 yang dinilai CNN. Keyakinan di bawah ${persen(ambang)} otomatis masuk antrean ahli.`}
         actions={
           <Link to="/titik/baru" className="btn btn-primary">
             <PlusCircle size={17} /> Tambah titik

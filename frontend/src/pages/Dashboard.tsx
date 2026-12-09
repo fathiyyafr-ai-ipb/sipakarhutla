@@ -22,6 +22,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { useApi } from '../hooks'
+import { persen } from '../konfigurasi'
 import type { DashboardData } from '../types'
 import { KELAS, WARNA_KELAS } from '../types'
 import InsidenCard from '../components/InsidenCard'
@@ -122,7 +123,7 @@ export default function Dashboard() {
         <Stat
           label="Menunggu verifikasi"
           value={statistik.menunggu}
-          hint="Keyakinan model di bawah 60%"
+          hint={`Keyakinan model di bawah ${persen(model.ambang)}`}
           icon={ShieldQuestion}
           tone="amber"
           to="/verifikasi"
