@@ -31,6 +31,11 @@ WINDOW_10 = PATCH_30 * 3
 MIN_VALID = 0.80
 MIN_KECERAHAN = 0.01
 
+# Batas ukuran citra unggahan. Satu piksel memakan ±12 byte saat dibaca (6 pita int16) dan
+# ±10 byte di cache, jadi 15 juta piksel ≈ 180 MB sesaat + 150 MB cache: masih aman untuk
+# fungsi Vercel (RAM 2 GB). Citra bawaan ±3,7 juta piksel (±22 × 17 km).
+MAKS_PIKSEL = 15_000_000
+
 
 class TitikDiLuar(ValueError):
     pass
@@ -150,8 +155,11 @@ def validasi(scene: "Scene"):
         raise CitraTidakValid(
             f"Citra terlalu kecil ({scene.lebar}×{scene.tinggi} piksel); minimal {WINDOW_10 * 3} piksel per sisi."
         )
-    if scene.tinggi * scene.lebar > 60_000_000:
-        raise CitraTidakValid("Citra terlalu besar (lebih dari 60 juta piksel). Perkecil area ekspor.")
+    if scene.tinggi * scene.lebar > MAKS_PIKSEL:
+        raise CitraTidakValid(
+            f"Citra terlalu besar ({scene.lebar}×{scene.tinggi} piksel; maksimal "
+            f"{MAKS_PIKSEL // 1_000_000} juta piksel, ±38 × 38 km). Perkecil area ekspor."
+        )
     data = muat(scene, simpan_cache=False)
     if int(data.rgb_mentah_maks) > 255 or int(data.rgb_mentah_min) < 0:
         raise CitraTidakValid(
@@ -163,6 +171,8 @@ def validasi(scene: "Scene"):
     valid = float(((data.kelas > 0) & (data.rgb.sum(axis=-1) > 0)).mean())
     if valid < 0.5:
         raise CitraTidakValid(f"Hanya {valid:.0%} piksel valid (berawan/kosong); minimal 50%.")
+    # Lolos: simpan di cache supaya klasifikasi titik berikutnya tidak membaca file lagi.
+    _simpan_cache(scene.kode, data)
     return valid
 
 
@@ -210,10 +220,27 @@ class SceneData:
     rgb_mentah_min: int = 0
     rgb_mentah_maks: int = 255
 
+    @property
+    def nbytes(self) -> int:
+        return self.rgb.nbytes + self.kelas.nbytes + self.dnbr.nbytes + self.modis.nbytes
+
 
 _cache: OrderedDict[str, SceneData] = OrderedDict()
 _cache_lock = Lock()
 MAKS_CACHE = 3
+# Total memori cache citra. Citra yang paling lama tidak dipakai dibuang lebih dulu;
+# citra yang baru dimuat selalu disimpan walau sendirian melebihi batas.
+MAKS_CACHE_BYTE = 400 * 1024 * 1024
+
+
+def _simpan_cache(kode: str, data: SceneData):
+    with _cache_lock:
+        _cache[kode] = data
+        _cache.move_to_end(kode)
+        while len(_cache) > 1 and (
+            len(_cache) > MAKS_CACHE or sum(d.nbytes for d in _cache.values()) > MAKS_CACHE_BYTE
+        ):
+            _cache.popitem(last=False)
 
 
 def muat(scene: Scene, simpan_cache=True) -> SceneData:
@@ -235,12 +262,8 @@ def muat(scene: Scene, simpan_cache=True) -> SceneData:
         rgb_mentah_maks=int(rgb_mentah.max()),
     )
     del arr, rgb_mentah
-    if not simpan_cache:
-        return data
-    with _cache_lock:
-        _cache[scene.kode] = data
-        while len(_cache) > MAKS_CACHE:
-            _cache.popitem(last=False)
+    if simpan_cache:
+        _simpan_cache(scene.kode, data)
     return data
 
 

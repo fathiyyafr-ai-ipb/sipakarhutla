@@ -4,8 +4,9 @@ import json
 import logging
 import os
 import re
+from collections import OrderedDict
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -80,7 +81,9 @@ if konfigurasi.origin_cors():
         allow_headers=["Content-Type"],
     )
 
-_thumb_cache: dict[str, bytes] = {}
+# Thumbnail PNG per kode citra (±100-300 KB). Dibatasi agar memori tidak terus bertambah.
+_thumb_cache: "OrderedDict[str, bytes]" = OrderedDict()
+MAKS_THUMBNAIL = 32
 
 
 # ---------- auth ----------
@@ -329,6 +332,13 @@ def _scene(kode):
         return scenes.ambil(kode)
     except KeyError as exc:
         raise HTTPException(404, f"Citra area {kode} tidak ditemukan.") from exc
+    except penyimpanan.BerkasTidakAda as exc:
+        # Catatan citra ada di basis data, tetapi berkasnya hilang dari penyimpanan.
+        raise HTTPException(
+            404, f"File citra area {kode} tidak ada di penyimpanan. Ganti citra kejadian ini."
+        ) from exc
+    except penyimpanan.GagalPenyimpanan as exc:
+        raise HTTPException(502, f"Penyimpanan berkas tidak bisa diakses: {exc}") from exc
 
 
 def _titik_rows(db, where, params):
@@ -835,6 +845,7 @@ def hapus_insiden(insiden_id: int, request: Request):
         # Citra unggahan milik kejadian ini ikut dihapus; citra bawaan tetap.
         buang += store.hapus_citra_bila_yatim(db, insiden["scene"])
     store.buang_berkas(buang)
+    _thumb_cache.pop(insiden["scene"], None)
     return {"ok": True, "titik_terhapus": terhapus}
 
 
@@ -1129,8 +1140,8 @@ def scene_areas(request: Request):
     for kode in sorted(set(insiden) - set(scenes.SCENES)):
         try:
             daftar.append(scenes.ambil(kode))
-        except KeyError:
-            continue
+        except (KeyError, penyimpanan.GagalPenyimpanan):
+            continue  # citra hilang/tak terjangkau: area lain tetap ditampilkan
     hasil = []
     for scene in daftar:
         contoh_titik = contoh.get(scene.kode)
@@ -1160,9 +1171,15 @@ def thumbnail(insiden_id: int, request: Request):
     if not row:
         raise HTTPException(404, "Kejadian tidak ditemukan.")
     kode = row["scene"]
-    if kode not in _thumb_cache:
-        _thumb_cache[kode] = scenes.thumbnail_png(_scene(kode))
-    return RawResponse(_thumb_cache[kode], media_type="image/png", headers={"Cache-Control": "max-age=86400"})
+    png = _thumb_cache.get(kode)
+    if png is None:
+        png = scenes.thumbnail_png(_scene(kode))
+        _thumb_cache[kode] = png
+        while len(_thumb_cache) > MAKS_THUMBNAIL:
+            _thumb_cache.popitem(last=False)
+    else:
+        _thumb_cache.move_to_end(kode)
+    return RawResponse(png, media_type="image/png", headers={"Cache-Control": "private, max-age=86400"})
 
 
 @app.get("/api/titik/{point_id}/patch.png")
@@ -1181,7 +1198,8 @@ def patch(point_id: int, request: Request):
     except (scenes.TitikDiLuar, scenes.KualitasRendah) as exc:
         raise HTTPException(404, str(exc)) from exc
     return RawResponse(
-        scenes.patch_png(titik["rgb10"]), media_type="image/png", headers={"Cache-Control": "max-age=86400"}
+        scenes.patch_png(titik["rgb10"]), media_type="image/png",
+        headers={"Cache-Control": "private, max-age=86400"},
     )
 
 

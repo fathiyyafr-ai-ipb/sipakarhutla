@@ -184,6 +184,7 @@ __marimo__/
 # Sipakarhutla Project Specific Ignores
 # ==========================================
 .venv/
+.venv*/
 .vercel/
 node_modules/
 frontend/node_modules/

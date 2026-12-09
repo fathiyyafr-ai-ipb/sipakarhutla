@@ -7,6 +7,8 @@ placeholder, id hasil INSERT, kunci tulis, skema, dan jenis galat.
 
 import os
 import sqlite3
+import threading
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -56,9 +58,10 @@ KUNCI_INIT = 7_201_002
 class Db:
     """Pembungkus koneksi yang sama untuk SQLite dan PostgreSQL."""
 
-    def __init__(self, conn, dialek: str):
+    def __init__(self, conn, dialek: str, url: str | None = None):
         self.conn = conn
         self.dialek = dialek
+        self.url = url
 
     @property
     def pg(self) -> bool:
@@ -130,7 +133,78 @@ class Db:
         self.conn.rollback()
 
     def close(self):
-        self.conn.close()
+        if self.pg:
+            _kembalikan_pg(self.url, self.conn)
+        else:
+            self.conn.close()
+
+
+# ---------- pemakaian ulang koneksi PostgreSQL ----------
+# Membuka koneksi ke PostgreSQL (TCP + TLS + autentikasi ke pooler Supabase) memakan
+# puluhan hingga ratusan milidetik, padahal satu request API membuka basis data dua kali
+# (cek sesi, lalu datanya). Koneksi yang sudah selesai dipakai disimpan sebentar dan
+# dipakai lagi oleh request berikutnya di proses yang sama.
+IDLE_MAKS = 4  # koneksi menganggur per URL yang disimpan
+IDLE_TANPA_CEK = 10  # detik: lebih baru dari ini langsung dipakai lagi
+IDLE_UMUR = 60  # detik: lebih lama dari ini ditutup (fungsi serverless bisa dibekukan)
+
+_idle: dict[str, list[tuple[float, object]]] = {}
+_idle_lock = threading.Lock()
+
+
+def _tutup(conn):
+    try:
+        conn.close()
+    except Exception:  # pragma: no cover - koneksi sudah rusak
+        pass
+
+
+def _ambil_pg(url: str):
+    """Koneksi menganggur yang masih sehat untuk `url`, atau None."""
+    while True:
+        with _idle_lock:
+            daftar = _idle.get(url)
+            item = daftar.pop() if daftar else None
+        if item is None:
+            return None
+        waktu, conn = item
+        umur = time.monotonic() - waktu
+        if umur > IDLE_UMUR or conn.closed or conn.broken:
+            _tutup(conn)
+            continue
+        if umur > IDLE_TANPA_CEK:
+            try:
+                conn.execute("SELECT 1")
+                conn.rollback()
+            except psycopg.Error:
+                _tutup(conn)
+                continue
+        return conn
+
+
+def _kembalikan_pg(url: str, conn):
+    """Simpan koneksi untuk dipakai lagi, atau tutup bila tidak bersih / sudah cukup."""
+    bersih = (
+        not conn.closed
+        and not conn.broken
+        and conn.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
+    )
+    if bersih:
+        with _idle_lock:
+            daftar = _idle.setdefault(url, [])
+            if len(daftar) < IDLE_MAKS:
+                daftar.append((time.monotonic(), conn))
+                return
+    _tutup(conn)
+
+
+def tutup_semua():
+    """Tutup semua koneksi menganggur (tes, atau saat proses berhenti)."""
+    with _idle_lock:
+        semua = [conn for daftar in _idle.values() for _, conn in daftar]
+        _idle.clear()
+    for conn in semua:
+        _tutup(conn)
 
 
 def buka(path_sqlite: Path) -> Db:
@@ -138,16 +212,21 @@ def buka(path_sqlite: Path) -> Db:
     if url:
         if psycopg is None:
             raise RuntimeError("DATABASE_URL diisi tetapi paket psycopg belum terpasang.")
+        conn = _ambil_pg(url)
+        if conn is not None:
+            return Db(conn, "postgres", url)
         # prepare_threshold=None: jangan pakai prepared statement di server. Pooler mode
         # transaction (mis. Supabase port 6543, PgBouncer) bisa mengoper perintah berikutnya ke
         # koneksi server lain, sehingga prepared statement "tidak ditemukan". Aman juga untuk
         # session pooler dan koneksi langsung; selisih kinerjanya kecil untuk aplikasi ini.
         conn = psycopg.connect(url, row_factory=_baris_pg, connect_timeout=15, prepare_threshold=None)
-        return Db(conn, "postgres")
+        return Db(conn, "postgres", url)
     path_sqlite.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path_sqlite, timeout=30)
     conn.row_factory = _baris_sqlite
     conn.execute("PRAGMA journal_mode=WAL")
+    # SQLite tidak menegakkan REFERENCES tanpa ini (PostgreSQL selalu menegakkannya).
+    conn.execute("PRAGMA foreign_keys=ON")
     return Db(conn, "sqlite")
 
 

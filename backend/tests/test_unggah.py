@@ -290,6 +290,25 @@ def test_citra_unggahan_dimuat_ulang_dari_penyimpanan(client):
     assert kode in scenes._tambahan
 
 
+def test_berkas_citra_hilang_404_bukan_500(client, penyimpanan_sementara):
+    """Catatan citra unggahan ada di basis data, tetapi berkasnya terhapus dari penyimpanan."""
+    k = _insiden(client, "K003")
+    kunci = _unggah(client, _file_citra("K003"))
+    kode = client.post(f"/api/insiden/{k['id']}/citra", json=kunci).json()["scene"]
+    penyimpanan_sementara.hapus(kunci["kunci"])
+    scenes.lupakan(kode)  # seperti proses baru (cold start)
+    t = _titik(client, "K003-02")
+    for url in (f"/api/titik/{t['id']}", f"/api/titik/{t['id']}/patch.png",
+                f"/api/insiden/{k['id']}", f"/api/insiden/{k['id']}/thumbnail"):
+        res = client.get(url)
+        assert res.status_code == 404, (url, res.status_code)
+        assert "tidak ada di penyimpanan" in res.json()["detail"]
+    # Halaman lain tetap jalan; area yang citranya hilang dilewati.
+    assert client.get("/api/dashboard").status_code == 200
+    area = client.get("/api/scene-areas")
+    assert area.status_code == 200 and kode not in [a["kode"] for a in area.json()]
+
+
 # ---------- migrasi dari versi lama (isi berkas di basis data) ----------
 
 def test_migrasi_berkas_dari_basis_data(db_path, penyimpanan_sementara):
@@ -453,3 +472,42 @@ def test_supabase_tidak_terjangkau_502(client, supabase, monkeypatch):
 
     monkeypatch.setattr(p, "_kirim", mati)
     assert client.post("/api/unggah/citra", json={"ukuran": 100}).status_code == 502
+
+
+def test_supabase_kunci_baru_dan_lama(monkeypatch):
+    penyimpanan.atur_ulang(None)
+    monkeypatch.setenv("SUPABASE_URL", "https://proyek.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "eyJ.lama.jwt")
+    lama = penyimpanan.aktif()
+    assert lama.jenis == "supabase"
+    assert lama.header_kunci() == {"Authorization": "Bearer eyJ.lama.jwt", "apikey": "eyJ.lama.jwt"}
+
+    # Kunci baru diutamakan dan tidak dikirim di Authorization (bukan JWT).
+    penyimpanan.atur_ulang(None)
+    monkeypatch.setenv("SUPABASE_SECRET_KEY", "sb_secret_abc123")
+    baru = penyimpanan.aktif()
+    assert baru.header_kunci() == {"apikey": "sb_secret_abc123"}
+
+    # Header itulah yang benar-benar dikirim.
+    terkirim = {}
+
+    class Balasan:
+        status, headers = 200, {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    def urlopen(req, timeout):
+        terkirim.update({k.lower(): v for k, v in req.header_items()})
+        return Balasan()
+
+    monkeypatch.setattr(penyimpanan.urllib.request, "urlopen", urlopen)
+    baru._kirim("GET", "/bucket/sipakarhutla")
+    assert terkirim["apikey"] == "sb_secret_abc123" and "authorization" not in terkirim
+    penyimpanan.atur_ulang(None)
