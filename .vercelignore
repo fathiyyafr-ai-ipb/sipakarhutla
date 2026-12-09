@@ -1,4 +1,6 @@
+# Tidak diunggah ke Vercel. Hanya frontend/ dan backend/ (tanpa tes) yang dibutuhkan untuk deploy.
 .venv
+.venv*/
 node_modules
 __pycache__
 .pytest_cache
@@ -7,4 +9,17 @@ __pycache__
 frontend/node_modules
 frontend/.vite
 .env
+.env.*
 *.log
+*.db
+*.db-shm
+*.db-wal
+
+# Bahan pengembangan yang tidak dipakai aplikasi saat berjalan
+arsip/
+riset/
+docs/
+tools/
+backend/tests/
+backend/data/berkas/
+requirements-dev.txt

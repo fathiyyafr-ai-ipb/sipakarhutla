@@ -1,7 +1,7 @@
 """Inferensi CNN Sipakarhutla tanpa PyTorch.
 
-Bobot checkpoint `model_indo.pt` sudah dikonversi ke `model_indo.npz`
-(karena DLL PyTorch diblokir Application Control di mesin ini).
+Bobot checkpoint `model_indo.pt` (kini di `arsip/`) sudah dikonversi ke `model_indo.npz`,
+jadi server tidak butuh PyTorch. Kecocokan hasilnya dicek dengan `arsip/bandingkan_backend.py`.
 Arsitektur: Conv-BN-ReLU -> Conv-BN-ReLU -> MaxPool -> Conv-BN-ReLU ->
 global average pool -> Linear. Input (N, 3, 11, 11), nilai RGB/255*0.3.
 """

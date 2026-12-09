@@ -2,8 +2,8 @@
 
 Jalankan setelah path data di backend/model.py dan backend/scenes.py sudah benar:
 
-  python bandingkan_backend.py --backend backend --legacy archive/sipakarhutla_backend_legacy \
-         --pt jalur/ke/model_indo.pt --data jalur/folder/berisi/K00x_data.tif
+  python arsip/bandingkan_backend.py --backend backend --legacy arsip/referensi_torch \
+         --pt arsip/model_indo.pt --data backend/data
 
 Kebutuhan pustaka (satu lingkungan): torch numpy rasterio tifffile utm pillow
 """
