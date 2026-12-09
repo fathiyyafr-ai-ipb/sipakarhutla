@@ -132,6 +132,13 @@ CREATE TABLE IF NOT EXISTS verifications (
   keputusan TEXT NOT NULL,
   dibuat TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_points_insiden ON points (insiden_id);
+CREATE INDEX IF NOT EXISTS idx_points_lokasi ON points (lat, lon);
+CREATE INDEX IF NOT EXISTS idx_points_scene ON points (scene);
+CREATE INDEX IF NOT EXISTS idx_incidents_scene ON incidents (scene);
+CREATE INDEX IF NOT EXISTS idx_verifications_klasifikasi ON verifications (classification_id, id);
+CREATE INDEX IF NOT EXISTS idx_verifications_user ON verifications (user_id);
+CREATE INDEX IF NOT EXISTS idx_classifications_status ON classifications (status);
 """
 
 
@@ -148,7 +155,12 @@ def jenis_db():
 
 
 def sekarang():
-    return time.strftime("%Y-%m-%dT%H:%M:%S")
+    """Waktu sekarang dalam UTC, format ISO 8601 dengan akhiran Z (mis. 2026-12-09T03:15:00Z).
+
+    Disimpan dalam UTC supaya sama di laptop (WIB/WITA) maupun Vercel (UTC); browser
+    mengubahnya ke zona waktu pengguna saat ditampilkan. Data lama tanpa akhiran Z
+    tetap dibaca apa adanya."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def hash_password(password: str, salt: bytes | None = None):
@@ -565,8 +577,8 @@ def scene_kandidat(db):
     for row in db.execute("SELECT DISTINCT scene FROM incidents ORDER BY scene"):
         try:
             hasil.append(scenes.ambil(row["scene"]))
-        except KeyError:
-            continue
+        except (KeyError, penyimpanan.GagalPenyimpanan):
+            continue  # citra hilang/tak terjangkau tidak menghalangi deteksi area lain
     return hasil
 
 

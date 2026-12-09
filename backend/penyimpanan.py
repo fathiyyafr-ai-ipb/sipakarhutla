@@ -2,8 +2,9 @@
 
 Basis data hanya menyimpan *kunci* berkas (mis. `citra/3f2a….tif`); isinya ada di:
 
-- **supabase**: Supabase Storage (bucket privat) bila SUPABASE_URL dan
-  SUPABASE_SERVICE_ROLE_KEY diisi. Dipakai di Vercel, karena disk Vercel tidak permanen.
+- **supabase**: Supabase Storage (bucket privat) bila SUPABASE_URL dan kunci rahasia diisi:
+  SUPABASE_SECRET_KEY (kunci baru `sb_secret_...`) atau SUPABASE_SERVICE_ROLE_KEY (kunci
+  JWT lama, dihentikan Supabase awal 2027). Dipakai di Vercel, karena disk Vercel tidak permanen.
 - **lokal**: folder di disk (default `backend/data/berkas`, atau SIPAKARHUTLA_BERKAS).
   Untuk laptop/server dengan disk permanen, dan untuk tes.
 
@@ -136,8 +137,8 @@ class PenyimpananSupabase:
     def _kirim(self, metode: str, path: str, data: bytes | None = None, headers: dict | None = None):
         """Hasil: (status, header, isi)."""
         req = urllib.request.Request(self.url + path, data=data, method=metode)
-        req.add_header("Authorization", f"Bearer {self.kunci_layanan}")
-        req.add_header("apikey", self.kunci_layanan)
+        for k, v in self.header_kunci().items():
+            req.add_header(k, v)
         for k, v in (headers or {}).items():
             req.add_header(k, v)
         try:
@@ -147,6 +148,14 @@ class PenyimpananSupabase:
             return exc.code, dict(exc.headers or {}), exc.read()
         except urllib.error.URLError as exc:
             raise GagalPenyimpanan(f"Supabase Storage tidak bisa dihubungi: {exc.reason}") from exc
+
+    def header_kunci(self) -> dict:
+        """Header autentikasi. Kunci baru (`sb_secret_...`) bukan JWT: dikirim hanya di
+        `apikey` (Supabase menolak kunci non-JWT di `Authorization: Bearer`). Kunci lama
+        `service_role` (JWT) dikirim di kedua header seperti sebelumnya."""
+        if self.kunci_layanan.startswith("sb_"):
+            return {"apikey": self.kunci_layanan}
+        return {"Authorization": f"Bearer {self.kunci_layanan}", "apikey": self.kunci_layanan}
 
     def _json(self, metode, path, isi=None):
         data = json.dumps(isi).encode() if isi is not None else None
@@ -237,7 +246,8 @@ def aktif():
     global _aktif
     if _aktif is None:
         url = os.environ.get("SUPABASE_URL")
-        kunci = os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
+        # Kunci baru diutamakan; kunci lama tetap diterima selama masih berlaku.
+        kunci = os.environ.get("SUPABASE_SECRET_KEY") or os.environ.get("SUPABASE_SERVICE_ROLE_KEY")
         if url and kunci:
             _aktif = PenyimpananSupabase(
                 url,

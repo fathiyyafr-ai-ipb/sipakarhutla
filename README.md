@@ -77,7 +77,8 @@ Saat menambah atau mengubah kejadian ada dua jenis gambar:
   kejadian; **tidak** mengubah hasil model. Diperkecil di browser, lalu disimpan sebagai JPEG
   ≤ 1600 px tanpa metadata (EXIF/GPS).
 - **Citra GeoTIFF untuk model** — file `.tif` hasil skrip Earth Engine Sipakarhutla (6 pita:
-  R, G, B 0-255, kelas 1-3, dNBR×1000, MODIS; UTM; resolusi 10 m), maksimal 50 MB. Dipakai
+  R, G, B 0-255, kelas 1-3, dNBR×1000, MODIS; UTM; resolusi 10 m), maksimal 50 MB dan
+  15 juta piksel (±38 × 38 km). Dipakai
   untuk kejadian baru di luar enam area bawaan, atau untuk mengganti citra kejadian (mis. yang
   lebih bebas awan). Saat diganti, semua titik kejadian itu diklasifikasi ulang dan keputusan
   ahlinya dihapus; bila ada titik di luar citra baru, penggantian dibatalkan.
@@ -87,8 +88,8 @@ Saat menambah atau mengubah kejadian ada dua jenis gambar:
 Isi gambar **tidak** disimpan di basis data; basis data hanya menyimpan kuncinya
 (tabel `citra_unggahan` dan `foto_kejadian`). Berkasnya disimpan di:
 
-- **Supabase Storage** bila `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` diisi — **wajib di
-  Vercel**, karena disk Vercel tidak permanen. Bucket privat `sipakarhutla` dibuat otomatis
+- **Supabase Storage** bila `SUPABASE_URL` dan kunci rahasia (`SUPABASE_SECRET_KEY` atau
+  `SUPABASE_SERVICE_ROLE_KEY`) diisi — **wajib di Vercel**, karena disk Vercel tidak permanen. Bucket privat `sipakarhutla` dibuat otomatis
   (nama lain lewat `SUPABASE_BUCKET`). Browser mengunggah GeoTIFF langsung ke Supabase lewat URL
   bertanda tangan, jadi tidak kena batas badan permintaan Vercel (±4,5 MB). Foto ditampilkan
   lewat tautan bertanda tangan yang berlaku 1 jam.
@@ -101,11 +102,15 @@ Isi di Vercel (*Project Settings → Environment Variables*), dari dashboard Sup
 | Variabel | Isi |
 |---|---|
 | `SUPABASE_URL` | URL proyek, mis. `https://abcd1234.supabase.co` |
-| `SUPABASE_SERVICE_ROLE_KEY` | kunci *service_role* — rahasia, hanya untuk server; jangan dipakai di frontend |
+| `SUPABASE_SECRET_KEY` | kunci baru *secret* (`sb_secret_...`, *Project Settings → API Keys*) — diutamakan bila diisi |
+| `SUPABASE_SERVICE_ROLE_KEY` | kunci lama *service_role* (JWT). Supabase menghentikannya awal 2027: buat *secret key*, isi `SUPABASE_SECRET_KEY`, uji di Preview, lalu hapus variabel ini |
 | `SUPABASE_BUCKET` | opsional, default `sipakarhutla` |
 
 Data dari versi lama (isi berkas di tabel `scene_files`/`incident_photos`) dipindahkan
 otomatis ke penyimpanan berkas saat backend pertama kali berjalan.
+
+Waktu (dibuat, diunggah, diverifikasi) disimpan dalam UTC berakhiran `Z` dan ditampilkan
+dalam zona waktu browser pengguna. Data lama tanpa `Z` ditampilkan apa adanya.
 
 ### Menjalankan tes
 
@@ -115,6 +120,7 @@ python -m pytest backend/tests -q
 ```
 
 Setiap tes dijalankan pada SQLite dan, bila `pgserver` terpasang, juga pada PostgreSQL tertanam.
+`pgserver` belum tersedia untuk Python 3.14; pakai virtualenv Python 3.12 untuk tes PostgreSQL.
 
 ## Keamanan & Variabel Lingkungan Produksi
 

@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backend import db as dbmod  # noqa: E402
 from backend import penyimpanan, scenes, store  # noqa: E402
 
 try:
@@ -29,7 +30,7 @@ ENV_PG = ("DATABASE_URL", "POSTGRES_URL")
 def penyimpanan_sementara(tmp_path, monkeypatch):
     """Setiap tes memakai folder penyimpanan berkas sendiri (tidak menyentuh data asli,
     tidak meninggalkan file), dan tidak pernah menghubungi Supabase sungguhan."""
-    for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"):
+    for k in ("SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_SECRET_KEY"):
         monkeypatch.delenv(k, raising=False)
     p = penyimpanan.PenyimpananLokal(tmp_path / "berkas")
     penyimpanan.atur_ulang(p)
@@ -76,6 +77,9 @@ def pg_server(tmp_path_factory):
     try:
         store.init_db()
     finally:
+        # Koneksi menganggur ke template harus ditutup: CREATE DATABASE ... TEMPLATE menolak
+        # template yang masih dipakai sesi lain.
+        dbmod.tutup_semua()
         del os.environ["DATABASE_URL"]
         os.environ.update(simpan)
     return srv
@@ -104,6 +108,7 @@ def db_path(request, tmp_path, monkeypatch, db_seed_template):
     # SQLite tidak boleh tersentuh saat memakai PostgreSQL.
     monkeypatch.setattr(store, "DB_PATH", tmp_path / "tidak_dipakai" / "x.db")
     yield None
+    dbmod.tutup_semua()
     with psycopg.connect(srv.get_uri(), autocommit=True) as c:
         c.execute(f"DROP DATABASE IF EXISTS {nama} WITH (FORCE)")
     assert not (tmp_path / "tidak_dipakai").exists(), "SQLite terpakai padahal DATABASE_URL diisi"
