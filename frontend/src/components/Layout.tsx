@@ -21,7 +21,7 @@ const MENU = [
   { to: '/titik', label: 'Titik Observasi', icon: MapPin },
   { to: '/titik/baru', label: 'Tambah Titik', icon: PlusCircle },
   { to: '/verifikasi', label: 'Verifikasi Ahli', icon: ShieldCheck },
-  { to: '/pengguna', label: 'Pengguna', icon: Users },
+  { to: '/pengguna', label: 'Pengguna', icon: Users, khususAhli: true },
 ]
 
 function judulHalaman(path: string) {
@@ -69,7 +69,7 @@ export default function Layout() {
 
         <nav className="nav">
           <p className="nav-label">Menu utama</p>
-          {MENU.map(({ to, label, icon: Icon, exact }) => (
+          {MENU.filter((m) => !m.khususAhli || user?.role === 'ahli').map(({ to, label, icon: Icon, exact }) => (
             <NavLink
               key={to}
               to={to}

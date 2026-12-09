@@ -283,17 +283,19 @@ export default function KlasifikasiPage() {
                   </div>
                   <p>{v.ahli} · {formatTanggal(v.dibuat)}</p>
                   {v.catatan && <blockquote>{v.catatan}</blockquote>}
-                  <div className="verify-aksi">
-                    <button className="btn btn-tiny" onClick={() => setDialog({ jenis: 'ubah-v', v })}>
-                      <Pencil size={13} /> Ubah
-                    </button>
-                    <button
-                      className="btn btn-tiny btn-hapus"
-                      onClick={() => setDialog({ jenis: 'hapus-v', v })}
-                    >
-                      <Trash2 size={13} /> Hapus
-                    </button>
-                  </div>
+                  {user?.role === 'ahli' && (
+                    <div className="verify-aksi">
+                      <button className="btn btn-tiny" onClick={() => setDialog({ jenis: 'ubah-v', v })}>
+                        <Pencil size={13} /> Ubah
+                      </button>
+                      <button
+                        className="btn btn-tiny btn-hapus"
+                        onClick={() => setDialog({ jenis: 'hapus-v', v })}
+                      >
+                        <Trash2 size={13} /> Hapus
+                      </button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
